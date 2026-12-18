@@ -13,6 +13,7 @@ class Message extends Model
         'conversation_id',
         'sender_id',
         'reply_to_id',
+        'client_message_id',
         'body',
         'attachment_path',
         'attachment_name',
@@ -28,6 +29,19 @@ class Message extends Model
             'read_at' => 'datetime',
             'deleted_for_everyone_at' => 'datetime',
         ];
+    }
+
+    /** Existing message for an idempotency key, or null. Safe pre-migration. */
+    public static function existingForClientId(int $senderId, ?string $clientMessageId): ?self
+    {
+        if (! $clientMessageId || ! \Illuminate\Support\Facades\Schema::hasColumn('messages', 'client_message_id')) {
+            return null;
+        }
+
+        return static::where('sender_id', $senderId)
+            ->where('client_message_id', $clientMessageId)
+            ->with(['sender', 'replyTo.sender'])
+            ->first();
     }
 
     public function conversation(): BelongsTo

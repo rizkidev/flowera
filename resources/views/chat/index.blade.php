@@ -1124,6 +1124,10 @@
       const fileInput = document.getElementById('attachment-input');
       const attachedFile = fileInput?.files?.[0] || null;
       const formData = new FormData(msgForm);
+      // Idempotency key: a retry reuses this same FormData, so the
+      // server returns the original message instead of a duplicate.
+      formData.set('client_message_id',
+        (window.crypto?.randomUUID ? window.crypto.randomUUID() : 'web-' + Date.now() + '-' + Math.random().toString(36).slice(2)));
       const tempId = 'temp-' + Date.now();
       const tempMsg = {
         id: tempId,

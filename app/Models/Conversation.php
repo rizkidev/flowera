@@ -20,6 +20,7 @@ class Conversation extends Model
         'members_can_send',
         'is_encrypted',
         'last_message_at',
+        'private_pair_key',
     ];
 
     protected function casts(): array
@@ -56,6 +57,11 @@ class Conversation extends Model
     public function latestMessage(): HasOne
     {
         return $this->hasOne(Message::class)->latestOfMany();
+    }
+
+    public static function privatePairKey(int $a, int $b): string
+    {
+        return min($a, $b) . ':' . max($a, $b);
     }
 
     public function isGroup(): bool

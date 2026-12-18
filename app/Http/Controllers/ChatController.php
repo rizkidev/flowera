@@ -26,10 +26,11 @@ class ChatController extends Controller
             ->orderByDesc('last_message_at')
             ->orderByDesc('conversations.updated_at');
 
-        $allConversations = $conversationsQuery->get();
-
-        $archivedCount = $allConversations->filter(fn ($c) => (bool) $c->pivot->is_archived)->count();
-        $totalUnreadCount = $allConversations->sum(fn ($c) => (int) $c->pivot->unread_count);
+        // Bounded list for the page; counts come from aggregate queries
+        // so they stay correct beyond the page limit.
+        $allConversations = $conversationsQuery->take(100)->get();
+        $archivedCount = $user->conversations()->wherePivot('is_archived', true)->count();
+        $totalUnreadCount = (int) \App\Models\ConversationParticipant::where('user_id', $user->id)->sum('unread_count');
 
         $filteredConversations = $allConversations->filter(function (Conversation $conv) use ($filter, $search, $user) {
             $isArchived = (bool) $conv->pivot->is_archived;
@@ -129,6 +130,7 @@ class ChatController extends Controller
         $availableContacts = User::where('id', '!=', $user->id)
             ->where('status', 'aktif')
             ->orderBy('name')
+            ->take(200)
             ->get();
 
         return view('chat.index', [
@@ -240,9 +242,17 @@ class ChatController extends Controller
             return redirect()->route('chat.index');
         }
 
+        $pairKey = Conversation::privatePairKey($currentUser->id, $targetUser->id);
         $existing = Conversation::where('type', 'private')
-            ->whereHas('participants', fn ($q) => $q->where('users.id', $currentUser->id))
-            ->whereHas('participants', fn ($q) => $q->where('users.id', $targetUser->id))
+            ->where(function ($q) use ($pairKey, $currentUser, $targetUser) {
+                $q->where('private_pair_key', $pairKey)
+                    ->orWhere(function ($legacy) use ($currentUser, $targetUser) {
+                        $legacy->whereNull('private_pair_key')
+                            ->whereHas('participants', fn ($p) => $p->where('users.id', $currentUser->id))
+                            ->whereHas('participants', fn ($p) => $p->where('users.id', $targetUser->id));
+                    });
+            })
+            ->orderBy('id')
             ->first();
 
         if ($existing) {
@@ -255,6 +265,7 @@ class ChatController extends Controller
 
         $conversation = Conversation::create([
             'type' => 'private',
+            'private_pair_key' => $pairKey,
             'created_by' => $currentUser->id,
             'disappearing_timer' => $currentUser->getOrCreateSettings()->default_disappearing_timer ?? 'off',
             'last_message_at' => now(),
@@ -303,7 +314,23 @@ class ChatController extends Controller
                 \Illuminate\Validation\Rule::exists('messages', 'id')
                     ->where('conversation_id', $conversation->id)],
             'attachment' => ['nullable', 'file', 'max:10240'],
+            'client_message_id' => ['nullable', 'string', 'max:128'],
         ]);
+
+        // Idempotent retry: same sender + client_message_id returns the
+        // original message instead of creating a duplicate.
+        $existing = Message::existingForClientId($user->id, $data['client_message_id'] ?? null);
+        if ($existing) {
+            if ((int) $existing->conversation_id !== (int) $conversation->id) {
+                return $this->errorResponse($request, 'client_message_id sudah dipakai untuk obrolan lain.');
+            }
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => true, 'duplicate' => true,
+                    'message' => $this->formatMessage($existing, $user->id)]);
+            }
+
+            return redirect()->route('chat.show', $conversation);
+        }
 
         if (empty(trim((string) ($data['body'] ?? ''))) && ! $request->hasFile('attachment')) {
             return $this->errorResponse($request, 'Pesan atau lampiran tidak boleh kosong.');
@@ -321,12 +348,27 @@ class ChatController extends Controller
             ];
         }
 
-        $message = Message::create(array_merge([
-            'conversation_id' => $conversation->id,
-            'sender_id' => $user->id,
-            'reply_to_id' => $data['reply_to_id'] ?? null,
-            'body' => trim((string) ($data['body'] ?? '')) ?: null,
-        ], $attachmentData));
+        try {
+            $message = Message::create(array_merge([
+                'conversation_id' => $conversation->id,
+                'sender_id' => $user->id,
+                'reply_to_id' => $data['reply_to_id'] ?? null,
+                'client_message_id' => $data['client_message_id'] ?? null,
+                'body' => trim((string) ($data['body'] ?? '')) ?: null,
+            ], $attachmentData));
+        } catch (\Illuminate\Database\QueryException $e) {
+            // Concurrent retry won the unique index: return its message.
+            $existing = Message::existingForClientId($user->id, $data['client_message_id'] ?? null);
+            if (! $existing) {
+                throw $e;
+            }
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => true, 'duplicate' => true,
+                    'message' => $this->formatMessage($existing, $user->id)]);
+            }
+
+            return redirect()->route('chat.show', $conversation);
+        }
 
         $conversation->update(['last_message_at' => now()]);
 
@@ -420,10 +462,15 @@ class ChatController extends Controller
 
         $afterId = (int) $request->query('after_id', 0);
 
+        $pollLimit = min(100, max(1, (int) $request->query('limit', 100)));
         $newMessages = $conversation->messages()
             ->where('id', '>', max($afterId, $this->clearedBeforeId($participant)))
             ->with(['sender', 'replyTo.sender', 'starredBy'])
+            ->orderBy('id')
+            ->take($pollLimit + 1)
             ->get();
+        $pollHasMore = $newMessages->count() > $pollLimit;
+        $newMessages = $newMessages->take($pollLimit);
 
         if ($newMessages->where('sender_id', '!=', $user->id)->isNotEmpty()) {
             $participant->update(['unread_count' => 0, 'last_read_at' => now()]);
@@ -453,6 +500,7 @@ class ChatController extends Controller
 
         return response()->json([
             'messages' => $newMessages->map(fn (Message $m) => $this->formatMessage($m, $user->id))->values(),
+            'has_more' => $pollHasMore,
             'toast' => $toast,
         ]);
     }
@@ -464,6 +512,7 @@ class ChatController extends Controller
             ->with(['participants', 'latestMessage.sender'])
             ->orderByDesc('last_message_at')
             ->orderByDesc('conversations.updated_at')
+            ->take(100)
             ->get()
             ->filter(fn (Conversation $c) => ! $c->pivot->is_archived)
             ->values();

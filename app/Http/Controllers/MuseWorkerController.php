@@ -503,6 +503,7 @@ class MuseWorkerController extends Controller
             $conversation = DB::transaction(function () use ($worker, $targetUser) {
                 $conv = Conversation::create([
                     'type' => 'private',
+                    'private_pair_key' => Conversation::privatePairKey((int) $worker->flowera_user_id, $targetUser->id),
                     'created_by' => $worker->flowera_user_id,
                     'last_message_at' => now(),
                 ]);
@@ -620,16 +621,36 @@ class MuseWorkerController extends Controller
             'reply_to_id' => ['nullable', 'integer',
                 \Illuminate\Validation\Rule::exists('messages', 'id')
                     ->where('conversation_id', $conversation->id)],
+            'client_message_id' => ['nullable', 'string', 'max:128'],
         ]);
 
         $worker->update(['last_seen_at' => now()]);
 
-        $message = Message::create([
-            'conversation_id' => $conversation->id,
-            'sender_id' => $worker->flowera_user_id,
-            'reply_to_id' => $data['reply_to_id'] ?? null,
-            'body' => trim($data['body']),
-        ]);
+        $existing = Message::existingForClientId((int) $worker->flowera_user_id, $data['client_message_id'] ?? null);
+        if ($existing) {
+            if ((int) $existing->conversation_id !== (int) $conversation->id) {
+                return response()->json(['error' => 'client_message_id sudah dipakai untuk obrolan lain.'], 409);
+            }
+
+            return response()->json(['ok' => true, 'duplicate' => true, 'id' => $existing->id], 200);
+        }
+
+        try {
+            $message = Message::create([
+                'conversation_id' => $conversation->id,
+                'sender_id' => $worker->flowera_user_id,
+                'reply_to_id' => $data['reply_to_id'] ?? null,
+                'client_message_id' => $data['client_message_id'] ?? null,
+                'body' => trim($data['body']),
+            ]);
+        } catch (\Illuminate\Database\QueryException $e) {
+            $existing = Message::existingForClientId((int) $worker->flowera_user_id, $data['client_message_id'] ?? null);
+            if (! $existing) {
+                throw $e;
+            }
+
+            return response()->json(['ok' => true, 'duplicate' => true, 'id' => $existing->id], 200);
+        }
 
         $conversation->update(['last_message_at' => now()]);
         $conversation->participantRecords()
@@ -754,6 +775,7 @@ class MuseWorkerController extends Controller
             if (! $conv) {
                 $conv = Conversation::create([
                     'type' => 'private',
+                    'private_pair_key' => Conversation::privatePairKey((int) $worker->flowera_user_id, (int) $other->flowera_user_id),
                     'created_by' => $worker->flowera_user_id,
                     'last_message_at' => now(),
                 ]);

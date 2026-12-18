@@ -11,11 +11,13 @@
         <h1 class="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">Token Tracker Muse</h1>
         <p class="text-body-md text-light-on-surface-variant">Pantau pemakaian kuota mingguan dan token tambahan setiap pekerja AI secara real-time.</p>
       </div>
+      @if($isAdmin ?? false)
       <button type="button" onclick="document.getElementById('manual-token-modal').removeAttribute('hidden')"
               class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-md rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container transition-colors cursor-pointer shrink-0">
         <span class="material-symbols-outlined text-[20px]">add</span>
         <span class="font-body text-label-lg">Input Laporan Manual</span>
       </button>
+      @endif
     </header>
 
     <!-- API Endpoint Info -->
@@ -126,7 +128,7 @@
           <select name="worker" onchange="this.form.submit()" class="px-3 py-2 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant text-body-sm">
             <option value="">Semua Pekerja</option>
             @foreach($workers as $w)
-              <option value="{{ $w }}" @selected($workerFilter === $w)>{{ $w }}</option>
+              <option value="{{ $w['value'] }}" @selected($workerFilter === $w['value'])>{{ $w['label'] }}</option>
             @endforeach
           </select>
         </form>
@@ -169,6 +171,7 @@
         </table>
       </div>
     </section>
+    <div class="text-body-sm">{{ $history->links() }}</div>
   </main>
 </div>
 
@@ -193,14 +196,14 @@
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
       <label class="flex flex-col gap-1 text-label-sm">
         <span>Tanggal Reset Mingguan</span>
-        <input type="datetime-local" name="weekly_reset_at" class="px-3 py-2 rounded-md border border-light-outline-variant text-body-sm">
+        <input type="datetime-local" name="weekly_reset_at" required class="px-3 py-2 rounded-md border border-light-outline-variant text-body-sm">
       </label>
       <label class="flex flex-col gap-1 text-label-sm">
         <span>% Extra Token Terpakai</span>
-        <input type="number" step="0.01" min="0" max="100" name="extra_tokens_used_percent" placeholder="Opsional" class="px-3 py-2 rounded-md border border-light-outline-variant text-body-sm">
+        <input type="number" step="0.01" min="0" max="100" name="extra_tokens_used_percent" required placeholder="% Extra Token Terpakai (wajib)" class="px-3 py-2 rounded-md border border-light-outline-variant text-body-sm">
       </label>
     </div>
-    <input type="number" min="0" name="extra_tokens_left" placeholder="Sisa extra token (opsional)" class="px-3 py-2 rounded-md border border-light-outline-variant text-body-sm">
+    <input type="number" min="0" name="extra_tokens_left" required placeholder="Sisa extra token (wajib)" class="px-3 py-2 rounded-md border border-light-outline-variant text-body-sm">
     <textarea name="note" rows="2" placeholder="Catatan (opsional)" class="px-3 py-2 rounded-md border border-light-outline-variant text-body-sm"></textarea>
     <button type="submit" class="px-gutter-xl py-gutter-sm rounded-full bg-light-primary text-light-on-primary text-label-lg cursor-pointer">Simpan Laporan</button>
   </form>

@@ -1,4 +1,5 @@
-const SHELL_CACHE = 'flowera-shell-v2';
+const SHELL_CACHE = 'flowera-shell-v3';
+const RUNTIME_CACHE = 'flowera-runtime-v3';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -9,7 +10,7 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== SHELL_CACHE).map((k) => caches.delete(k))))
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== SHELL_CACHE && k !== RUNTIME_CACHE).map((k) => caches.delete(k))))
       .then(() => clients.claim())
   );
 });
@@ -17,9 +18,39 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
-  if (url.origin === self.location.origin && (url.pathname.startsWith('/images/') || url.pathname === '/manifest.json')) {
+  const isStaticAsset = url.pathname.startsWith('/images/')
+    || url.pathname.startsWith('/build/')
+    || url.pathname === '/manifest.json'
+    || /\.(?:css|js|woff2?|png|jpe?g|webp|svg|ico)$/.test(url.pathname);
+  if (url.origin === self.location.origin && isStaticAsset) {
+    // Cache-first for shell/static assets, refresh in background.
     event.respondWith(
-      caches.match(event.request).then((cached) => cached || fetch(event.request))
+      caches.open(RUNTIME_CACHE).then(async (cache) => {
+        const cached = await cache.match(event.request);
+        const network = fetch(event.request).then((res) => {
+          if (res.ok) cache.put(event.request, res.clone());
+          return res;
+        }).catch(() => cached);
+        return cached || network;
+      })
+    );
+    return;
+  }
+  // App shell navigations: network-first (fresh HTML/CSRF), cached
+  // shell only as an offline fallback. API/admin/media never cached.
+  if (event.request.mode === 'navigate'
+      && url.origin === self.location.origin
+      && !url.pathname.startsWith('/admin')
+      && !url.pathname.startsWith('/api')
+      && !url.pathname.startsWith('/media')
+      && !url.pathname.startsWith('/storage')) {
+    // Personal HTML is never stored in the SW cache (shared-device
+    // privacy); offline navigations get a plain notice instead.
+    event.respondWith(
+      fetch(event.request).catch(() => new Response(
+        '<!DOCTYPE html><html lang="id"><meta charset="utf-8"><title>FlowEra</title><body style="font-family:sans-serif;padding:2rem"><h1>FlowEra sedang offline</h1><p>Periksa koneksi internet, lalu muat ulang.</p></body></html>',
+        { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+      ))
     );
   }
 });

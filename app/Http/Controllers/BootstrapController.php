@@ -6,6 +6,7 @@ use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\MuseWorker;
 use App\Models\TokenUsage;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
@@ -21,6 +22,7 @@ class BootstrapController extends Controller
             ->with(['participants', 'latestMessage.sender'])
             ->orderByDesc('last_message_at')
             ->orderByDesc('conversations.updated_at')
+            ->take(100)
             ->get();
 
         $formattedConversations = $conversations->map(function (Conversation $conv) use ($user) {
@@ -74,9 +76,37 @@ class BootstrapController extends Controller
                 ])->values();
         }
 
-        $tokenSummary = Schema::hasTable('token_usages')
-            ? TokenUsage::orderByDesc('reported_at')->orderByDesc('id')->get()->groupBy('worker_name')->map->first()->values()
-            : collect();
+        // Latest report per worker only (SQL), never the full history.
+        $tokenSummary = TokenUsage::latestPerWorker()->map(fn (TokenUsage $u) => [
+            'worker_id' => $u->worker_id,
+            'worker_name' => $u->worker_name,
+            'account_label' => $u->account_label,
+            'plan' => $u->plan,
+            'weekly_used_percent' => (float) $u->weekly_used_percent,
+            'weekly_reset_at' => $u->weekly_reset_at?->toIso8601String(),
+            'extra_tokens_used_percent' => $u->extra_tokens_used_percent !== null ? (float) $u->extra_tokens_used_percent : null,
+            'extra_tokens_left' => $u->extra_tokens_left,
+            'reported_at' => $u->reported_at?->toIso8601String(),
+        ])->values();
+
+        $contacts = User::where('id', '!=', $user->id)
+            ->where('status', 'aktif')
+            ->orderBy('name')
+            ->take(200)
+            ->get(['id', 'name', 'division', 'job_title', 'is_online'])
+            ->map(fn (User $c) => [
+                'id' => $c->id,
+                'name' => $c->name,
+                'initials' => $c->initials,
+                'division' => $c->division,
+                'job_title' => $c->job_title,
+                'is_online' => (bool) $c->is_online,
+            ])->values();
+
+        // Basic settings only; never ship secrets (PIN hash) to the phone cache.
+        $basicSettings = collect($settings->toArray())
+            ->except(['two_factor_pin', 'recovery_email'])
+            ->all();
 
         $museWorkers = ($user->isAdmin() && Schema::hasTable('muse_workers'))
             ? MuseWorker::with('conversations:id,name')->orderBy('name')->get()
@@ -93,7 +123,9 @@ class BootstrapController extends Controller
                 'is_admin' => $user->isAdmin(),
                 'initials' => $user->initials,
             ],
-            'settings' => $settings,
+            'settings' => $basicSettings,
+            'contacts' => $contacts,
+            'generated_at' => now()->toIso8601String(),
             'conversations' => $formattedConversations,
             'latest_conversation' => $latestConv ? [
                 'id' => $latestConv->id,

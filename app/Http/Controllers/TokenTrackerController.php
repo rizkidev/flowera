@@ -7,6 +7,7 @@ use App\Models\TokenUsage;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 
 class TokenTrackerController extends Controller
@@ -15,18 +16,20 @@ class TokenTrackerController extends Controller
     {
         $workerFilter = trim((string) $request->query('worker', ''));
 
-        $allReports = TokenUsage::orderByDesc('reported_at')
-            ->orderByDesc('id')
-            ->get();
-
-        $latestByWorker = $allReports->groupBy('worker_name')->map->first()->values();
-        $workers = $latestByWorker->pluck('worker_name')->sort()->values();
+        // Latest-per-worker in SQL (no full-history load), grouped by
+        // worker_id with a worker_name fallback for legacy rows.
+        $latestByWorker = TokenUsage::latestPerWorker();
+        $workers = $latestByWorker->map(fn (TokenUsage $u) => [
+            'value' => $u->worker_id ? (string) $u->worker_id : $u->worker_name,
+            'label' => $u->worker_name,
+        ])->values();
 
         $historyQuery = TokenUsage::orderByDesc('reported_at')->orderByDesc('id');
         if ($workerFilter !== '') {
-            $historyQuery->where('worker_name', $workerFilter);
+            $historyQuery->forWorker($workerFilter);
         }
-        $history = $historyQuery->take(100)->get();
+        // Paginated history (25/page) instead of an unbounded list.
+        $history = $historyQuery->paginate(25)->withQueryString();
 
         return view('token-tracker.index', [
             'user' => $request->user(),
@@ -35,23 +38,35 @@ class TokenTrackerController extends Controller
             'workers' => $workers,
             'workerFilter' => $workerFilter,
             'history' => $history,
+            'isAdmin' => $request->user()->isAdmin(),
         ]);
     }
 
     public function storeManual(Request $request): RedirectResponse
     {
+        // Manual entry is admin-only; workers report via the API.
+        abort_unless($request->user()?->isAdmin(), 403);
+
         $data = $this->validatePayload($request);
 
+        $workerId = null;
+        if (Schema::hasColumn('token_usages', 'worker_id')) {
+            $matches = MuseWorker::where('name', $data['worker_name'])->pluck('id');
+            $workerId = $matches->count() === 1 ? $matches->first() : null;
+        }
+
         TokenUsage::create([
+            'worker_id' => $workerId,
             'worker_name' => $data['worker_name'],
             'account_label' => $data['account_label'],
             'plan' => $data['plan'],
             'weekly_used_percent' => $data['weekly_used_percent'],
-            'weekly_reset_at' => $data['weekly_reset_at'] ?? null,
-            'extra_tokens_used_percent' => $data['extra_tokens_used_percent'] ?? null,
-            'extra_tokens_left' => $data['extra_tokens_left'] ?? null,
+            'weekly_reset_at' => $data['weekly_reset_at'],
+            'extra_tokens_used_percent' => $data['extra_tokens_used_percent'],
+            'extra_tokens_left' => $data['extra_tokens_left'],
             'note' => $data['note'] ?? null,
-            'reported_at' => $data['reported_at'] ?? now(),
+            // reported_at always comes from the server clock.
+            'reported_at' => now(),
         ]);
 
         return redirect()->route('token-tracker.index')->with('status', "Laporan token untuk {$data['worker_name']} berhasil disimpan.");
@@ -74,28 +89,31 @@ class TokenTrackerController extends Controller
             return response()->json(['error' => 'Unauthorized or worker not approved'], 401);
         }
 
+        // Both token types plus the weekly reset are mandatory, so a
+        // card can never show only one figure again.
         $data = $request->validate([
             'plan' => ['required', 'string', 'max:64'],
             'weekly_used_percent' => ['required', 'numeric', 'min:0', 'max:100'],
-            'weekly_reset_at' => ['nullable', 'date'],
-            'extra_tokens_used_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
-            'extra_tokens_left' => ['nullable', 'integer', 'min:0'],
+            'weekly_reset_at' => ['required', 'date'],
+            'extra_tokens_used_percent' => ['required', 'numeric', 'min:0', 'max:100'],
+            'extra_tokens_left' => ['required', 'integer', 'min:0'],
             'note' => ['nullable', 'string', 'max:1000'],
-            'reported_at' => ['nullable', 'date'],
         ]);
 
         $worker->update(['last_seen_at' => now()]);
 
         $usage = TokenUsage::create([
+            'worker_id' => Schema::hasColumn('token_usages', 'worker_id') ? $worker->id : null,
             'worker_name' => $worker->name,
             'account_label' => $worker->account_label,
             'plan' => $data['plan'],
             'weekly_used_percent' => $data['weekly_used_percent'],
-            'weekly_reset_at' => $data['weekly_reset_at'] ?? null,
-            'extra_tokens_used_percent' => $data['extra_tokens_used_percent'] ?? null,
-            'extra_tokens_left' => $data['extra_tokens_left'] ?? null,
+            'weekly_reset_at' => $data['weekly_reset_at'],
+            'extra_tokens_used_percent' => $data['extra_tokens_used_percent'],
+            'extra_tokens_left' => $data['extra_tokens_left'],
             'note' => $data['note'] ?? null,
-            'reported_at' => $data['reported_at'] ?? now(),
+            // Client-supplied reported_at is ignored on purpose.
+            'reported_at' => now(),
         ]);
 
         return response()->json([
@@ -112,11 +130,10 @@ class TokenTrackerController extends Controller
             'account_label' => ['required', 'string', 'max:120'],
             'plan' => ['required', 'string', 'max:64'],
             'weekly_used_percent' => ['required', 'numeric', 'min:0', 'max:100'],
-            'weekly_reset_at' => ['nullable', 'date'],
-            'extra_tokens_used_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
-            'extra_tokens_left' => ['nullable', 'integer', 'min:0'],
+            'weekly_reset_at' => ['required', 'date'],
+            'extra_tokens_used_percent' => ['required', 'numeric', 'min:0', 'max:100'],
+            'extra_tokens_left' => ['required', 'integer', 'min:0'],
             'note' => ['nullable', 'string', 'max:1000'],
-            'reported_at' => ['nullable', 'date'],
         ]);
     }
 }

@@ -18,6 +18,7 @@ class GroupController extends Controller
         $users = User::where('id', '!=', $request->user()->id)
             ->where('status', 'aktif')
             ->orderBy('name')
+            ->take(200)
             ->get();
 
         return view('groups.create', [
@@ -79,17 +80,26 @@ class GroupController extends Controller
         $participant = $conversation->participantRecords()->where('user_id', $user->id)->first();
         abort_unless($participant !== null, 403);
 
-        $conversation->load(['participants', 'creator', 'messages.sender']);
+        $conversation->load(['participants', 'creator']);
 
         $mediaMessages = $conversation->messages()
             ->whereNotNull('attachment_path')
-            ->latest()
+            ->latest('id')
+            ->take(60)
             ->get();
+        $recentMessages = $conversation->messages()
+            ->with('sender')
+            ->reorder('id', 'desc')
+            ->take(6)
+            ->get()
+            ->reverse()
+            ->values();
 
         $memberIds = $conversation->participants->pluck('id')->all();
         $addableUsers = User::where('status', 'aktif')
             ->whereNotIn('id', $memberIds)
             ->orderBy('name')
+            ->take(200)
             ->get();
 
         return view('groups.show', [
@@ -99,7 +109,7 @@ class GroupController extends Controller
             'participant' => $participant,
             'mediaMessages' => $mediaMessages,
             'addableUsers' => $addableUsers,
-            'recentMessages' => $conversation->messages->take(-6),
+            'recentMessages' => $recentMessages,
         ]);
     }
 

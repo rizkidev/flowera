@@ -36,15 +36,17 @@ class SettingsController extends Controller
         $user = $request->user();
         $settings = $user->getOrCreateSettings();
 
-        $linkedDevices = $user->linkedDevices()->orderByDesc('last_active_at')->get();
-        $blockedUsers = $user->blockedUsers()->with('blockedUser')->get();
+        $linkedDevices = $user->linkedDevices()->orderByDesc('last_active_at')->take(50)->get();
+        $blockedUsers = $user->blockedUsers()->with('blockedUser')->take(100)->get();
 
         $userAttachments = Message::where('sender_id', $user->id)
             ->whereNotNull('attachment_path')
-            ->latest()
+            ->latest('id')
+            ->take(100)
             ->get();
 
-        $totalStorageBytes = (int) $userAttachments->sum('attachment_size');
+        $totalStorageBytes = (int) Message::where('sender_id', $user->id)
+            ->whereNotNull('attachment_path')->sum('attachment_size');
 
         return view('settings.index', [
             'user' => $user,

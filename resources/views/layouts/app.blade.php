@@ -12,6 +12,9 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/png" href="{{ asset('images/icon.png') }}">
   <title>@yield('title', 'FlowEra — Komunikasi Tim Real-Time')</title>
+  <link rel="preconnect" href="https://cdn.tailwindcss.com">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
   <script id="tailwind-config">
     globalThis.tailwind = globalThis.tailwind || {};
@@ -131,7 +134,7 @@
     };
   </script>
   <link href="https://fonts.googleapis.com/css2?family=Afacad+Flux:wght@400..700&family=Instrument+Sans:wght@400;500;600;700&family=Source+Code+Pro:wght@400;500&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
   <style>
     .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
     [hidden] { display: none !important; }
@@ -321,6 +324,113 @@
 
       const spaCache = new Map();
       const CACHE_TTL_MS = 60000;
+      // Token/settings change often: never serve them stale beyond a
+      // render-then-revalidate pass, and mutations invalidate them.
+      const FRESH_PATHS = ['/token-tracker', '/settings'];
+      const ttlFor = (url) => {
+        const path = new URL(url, window.location.origin).pathname;
+        return FRESH_PATHS.some((p) => path === p || path.startsWith(p + '/')) ? 0 : CACHE_TTL_MS;
+      };
+      const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+      // Public invalidation hook: drop cached pages (optionally only
+      // matching paths) and refresh the bootstrap snapshot.
+      window.floweraInvalidateCache = function (paths) {
+        [...spaCache.keys()].forEach((key) => {
+          const path = new URL(key).pathname;
+          if (!paths || paths.some((p) => path === p || path.startsWith(p + '/') || path.startsWith(p + '?'))) {
+            spaCache.delete(key);
+          }
+        });
+        if (typeof window.floweraRefreshBootstrap === 'function') window.floweraRefreshBootstrap();
+      };
+
+      // Any same-origin mutation invalidates the affected menus, so a
+      // sent message / changed setting / token report is never followed
+      // by a 60-second-stale page.
+      if (!window.__floweraFetchWrapped) {
+        window.__floweraFetchWrapped = true;
+        const origFetch = window.fetch.bind(window);
+        window.fetch = async function (input, init) {
+          const res = await origFetch(input, init);
+          try {
+            const method = (init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
+            const rawUrl = typeof input === 'string' ? input : input.url;
+            const path = new URL(rawUrl, window.location.origin).pathname;
+            if (method !== 'GET' && res.ok) {
+              if (path.startsWith('/settings')) window.floweraInvalidateCache(['/settings', '/chat']);
+              else if (path.startsWith('/token-tracker')) window.floweraInvalidateCache(['/token-tracker']);
+              else if (path.startsWith('/chat') || path.startsWith('/uploads') || path.startsWith('/groups') || path.startsWith('/messages')) {
+                window.floweraInvalidateCache(['/chat', '/groups']);
+              }
+            }
+          } catch (e) {}
+          return res;
+        };
+      }
+
+      // Instant summary rendered from the bootstrap snapshot (phone
+      // cache) while the full menu HTML is still loading. Replaced by
+      // the real page as soon as it arrives; never blocks on network.
+      function bootstrapSummaryHtml(path) {
+        const data = window.__floweraBootstrap;
+        if (!data) return null;
+        const row = (title, sub) => `<div class="px-gutter-lg py-gutter-md border-b border-light-outline-variant/40"><p class="text-title-md truncate">${escHtml(title)}</p><p class="text-body-md text-light-on-surface-variant truncate">${escHtml(sub || '')}</p></div>`;
+        let title = null; let rows = '';
+        if (path === '/chat' || path.startsWith('/chat?')) {
+          title = 'Chat';
+          rows = (data.conversations || []).filter((c) => !c.is_archived).slice(0, 30)
+            .map((c) => row(c.name, `${c.preview || ''}${c.unread_count ? '  •  ' + c.unread_count + ' belum dibaca' : ''}`)).join('');
+        } else if (path.startsWith('/groups')) {
+          title = 'Grup & Komunitas';
+          rows = (data.groups || []).slice(0, 30).map((c) => row(c.name, c.preview)).join('')
+            || row('Belum ada grup', '');
+        } else if (path.startsWith('/token-tracker')) {
+          title = 'Token Tracker';
+          rows = (data.token_tracker || []).map((u) => row(u.worker_name,
+            `Mingguan ${u.weekly_used_percent}% • Extra ${u.extra_tokens_used_percent ?? '-'}% • Sisa ${u.extra_tokens_left ?? '-'}`)).join('')
+            || row('Belum ada laporan token', '');
+        } else if (path.startsWith('/settings')) {
+          title = 'Pengaturan & Profil';
+          rows = row(data.user?.name, data.user?.email)
+            + row('Tema', data.settings?.theme || '-')
+            + row('Bahasa', data.settings?.language || '-')
+            + (data.contacts || []).slice(0, 20).map((c) => row(c.name, c.division || c.job_title || '')).join('');
+        }
+        if (!title) return null;
+        return `<div class="min-h-screen bg-light-surface dark:bg-dark-surface"><header class="px-gutter-lg py-gutter-xl"><h1 class="font-headline text-headline-lg">${escHtml(title)}</h1><p class="text-body-sm text-light-on-surface-variant">Memuat versi terbaru…</p></header><div>${rows}</div></div>`;
+      }
+
+      function showBootstrapSummary(url) {
+        const path = new URL(url, window.location.origin).pathname
+          + (new URL(url, window.location.origin).search || '');
+        const html = bootstrapSummaryHtml(path);
+        if (!html) return false;
+        const overlay = document.getElementById('spa-page-overlay');
+        const curRoot = document.getElementById('spa-root');
+        if (isChatPage() && overlay && !path.startsWith('/chat')) {
+          overlay.innerHTML = html;
+          overlay.removeAttribute('hidden');
+          return true;
+        }
+        if (curRoot) { curRoot.innerHTML = html; return true; }
+        return false;
+      }
+
+      // Apply the cached bootstrap snapshot to the server-rendered chat
+      // list immediately (preview/time/unread), then revalidate.
+      window.floweraApplyBootstrapToChatList = function () {
+        const data = window.__floweraBootstrap;
+        if (!data?.conversations) return;
+        data.conversations.forEach((c) => {
+          const item = document.querySelector(`.chat-list-item[data-conv-id="${c.id}"]`);
+          if (!item) return;
+          const preview = item.querySelector('[data-last-preview]');
+          if (preview && c.preview) preview.textContent = c.preview;
+          const time = item.querySelector('[data-last-time]');
+          if (time && c.last_time) time.textContent = c.last_time;
+        });
+      };
       const isChatPage = () => window.location.pathname.startsWith('/chat');
 
       function isSpaLink(link) {
@@ -418,11 +528,20 @@
       async function spaNavigate(url, pushState = true) {
         try {
           const cached = spaCache.get(url);
-          if (cached && (Date.now() - cached.ts) < CACHE_TTL_MS) {
+          if (cached) {
+            // Stale-while-revalidate: render cache instantly, refresh
+            // in the background (always for token/settings).
             renderHtml(cached.html, cached.finalUrl, pushState);
-            fetchHtml(url).catch(() => {});
+            if ((Date.now() - cached.ts) >= ttlFor(url)) {
+              fetchHtml(url).then((fresh) => {
+                if (fresh && window.location.href === url) renderHtml(fresh.html, fresh.finalUrl, false);
+              }).catch(() => {});
+            }
             return;
           }
+          // No cached HTML yet: paint the bootstrap summary instantly
+          // (from phone cache) instead of a blank/loading menu.
+          showBootstrapSummary(url);
           const result = await fetchHtml(url);
           if (!result || !renderHtml(result.html, result.finalUrl, pushState)) {
             window.location.href = url;
@@ -437,7 +556,7 @@
         const url = isSpaLink(link);
         if (!url) return;
         const cached = spaCache.get(url);
-        if (!cached || (Date.now() - cached.ts) >= CACHE_TTL_MS) {
+        if (!cached || (Date.now() - cached.ts) >= ttlFor(url)) {
           fetchHtml(url).catch(() => {});
         }
       }
@@ -452,6 +571,12 @@
 
       // Clear user cache on logout so next user on same device never sees previous user's data
       document.addEventListener('submit', (e) => {
+        const action = e.target?.action || '';
+        if (action.includes('/settings') || action.includes('/token-tracker')) {
+          // Next load must not render stale settings/token from cache.
+          try { localStorage.removeItem(BOOTSTRAP_KEY); } catch (err) {}
+          window.floweraInvalidateCache(['/settings', '/token-tracker', '/chat']);
+        }
         if (e.target && e.target.action && e.target.action.includes('/logout')) {
           Object.keys(localStorage).forEach((k) => {
             if (k.startsWith('flowera_bootstrap_v1_')) localStorage.removeItem(k);
@@ -460,24 +585,43 @@
         }
       }, true);
 
-      const idlePrefetch = () => {
-        fetch('/api/bootstrap', { headers: { 'Accept': 'application/json' } })
+      window.floweraRefreshBootstrap = function () {
+        return fetch('/api/bootstrap', { headers: { 'Accept': 'application/json' } })
           .then((r) => r.ok ? r.json() : null)
           .then((data) => {
             if (data) {
               window.__floweraBootstrap = data;
               try { localStorage.setItem(BOOTSTRAP_KEY, JSON.stringify(data)); } catch (e) {}
+              window.floweraApplyBootstrapToChatList();
             }
-          }).catch(() => {});
+            return data;
+          }).catch(() => null);
+      };
+      // Render from phone cache first, revalidate in the background.
+      window.floweraApplyBootstrapToChatList();
 
-        const menuUrls = ['/token-tracker', '/settings', '/groups/create'];
-        @if(auth()->user()->isAdmin())
-          menuUrls.push('/admin/muse-workers');
-        @endif
-        menuUrls.forEach((path) => {
+      const idlePrefetch = async () => {
+        const data = await window.floweraRefreshBootstrap();
+        // Prefetch every main menu (not just 3-4), staggered so shared
+        // hosting is not hit with a burst. /admin/* is never cached.
+        const menuUrls = [
+          '/chat', '/chat?filter=group', '/chat?filter=favorite', '/chat?filter=unread',
+          '/groups/create', '/token-tracker',
+          '/settings', '/settings/profil', '/settings/akun', '/settings/privasi',
+          '/settings/chat', '/settings/notifikasi', '/settings/perangkat',
+          '/settings/penyimpanan', '/settings/bahasa', '/settings/bantuan',
+        ];
+        (data?.groups || []).slice(0, 10).forEach((g) => menuUrls.push('/groups/' + g.id));
+        (data?.contacts || []).slice(0, 20).forEach((c) => menuUrls.push('/contacts/' + c.id));
+        for (const path of menuUrls) {
           const full = new URL(path, window.location.origin).href;
-          if (!spaCache.has(full)) fetchHtml(full).catch(() => {});
-        });
+          if (window.location.href === full) continue;
+          const cached = spaCache.get(full);
+          if (!cached || (Date.now() - cached.ts) >= ttlFor(full)) {
+            await fetchHtml(full).catch(() => {});
+            await new Promise((r) => setTimeout(r, 120));
+          }
+        }
       };
       if ('requestIdleCallback' in window) {
         requestIdleCallback(idlePrefetch, { timeout: 1500 });
