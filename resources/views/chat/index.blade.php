@@ -1062,6 +1062,71 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
     };
 
     const convCache = new Map();
+    // Messages that arrived while their room was hidden / not open.
+    // They are merged into the feed when the room is opened, so a
+    // badge in the list never points at a message missing in the room.
+    const pendingMessages = new Map();
+    function rememberPendingMessage(convId, m) {
+      if (!m || !m.id) return;
+      if (!pendingMessages.has(convId)) pendingMessages.set(convId, new Map());
+      pendingMessages.get(convId).set(m.id, m);
+    }
+    function renderedMessageIds() {
+      return [...feed.querySelectorAll('[data-message-id]')]
+        .map(el => Number(el.dataset.messageId)).filter(Boolean);
+    }
+    function renderedMaxMessageId() {
+      const ids = renderedMessageIds();
+      return ids.length ? Math.max(...ids) : 0;
+    }
+    // Merge messages into the feed in id order, without duplicates.
+    // lastMsgId only advances for messages actually present in the DOM.
+    function mergeMessages(messages) {
+      let added = 0;
+      const sorted = [...(messages || [])].sort((a, b) => a.id - b.id);
+      for (const m of sorted) {
+        if (!m || !m.id) continue;
+        if (!feed.querySelector(`[data-message-id="${m.id}"]`)) {
+          const el = buildMessageElement(m);
+          const next = [...feed.querySelectorAll('[data-message-id]')]
+            .find(node => Number(node.dataset.messageId) > m.id);
+          if (next) feed.insertBefore(el, next); else feed.appendChild(el);
+          added++;
+        }
+        if (feed.querySelector(`[data-message-id="${m.id}"]`)) {
+          lastMsgId = Math.max(lastMsgId, m.id);
+          pendingMessages.get(currentConvId)?.delete(m.id);
+        }
+      }
+      return added;
+    }
+    // Always pull the newest messages from the server and merge any
+    // that are missing from the feed. Used every time a room opens,
+    // including re-opening the conversation already previewed in the
+    // list, so no reload is needed to see the latest message.
+    async function syncConversationMessages(convId) {
+      const pending = pendingMessages.get(convId);
+      if (pending && convId === currentConvId) mergeMessages([...pending.values()]);
+      const data = await fetchConvData(convId).catch(() => null);
+      if (data && convId === currentConvId) mergeMessages(data.messages || []);
+      // Catch up beyond the latest-40 window when the feed is behind.
+      let guard = 0;
+      while (convId === currentConvId && guard++ < 10) {
+        const afterId = renderedMaxMessageId();
+        const res = await fetch(`/chat/${convId}/poll?after_id=${afterId}&visible=1`, {
+          headers: { 'Accept': 'application/json' },
+        }).catch(() => null);
+        if (!res || !res.ok) break;
+        const poll = await res.json().catch(() => null);
+        if (!poll) break;
+        mergeMessages(poll.messages || []);
+        if (!poll.has_more || !(poll.messages || []).length) break;
+      }
+      if (convId === currentConvId) {
+        lastMsgId = Math.max(lastMsgId, renderedMaxMessageId());
+        scrollFeedToBottom();
+      }
+    }
 
     async function fetchConvData(convId, peek = false) {
       const res = await fetch(`/chat/${convId}/data${peek ? '?peek=1' : ''}`, {
@@ -1128,10 +1193,10 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
 
       // Render messages
       feed.innerHTML = `<div class="self-center px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/50 text-label-md text-light-on-surface-variant shadow-sm">Hari ini</div>`;
-      (data.messages || []).forEach((m) => {
-        appendMessage(m);
-        lastMsgId = Math.max(lastMsgId, m.id);
-      });
+      mergeMessages(data.messages || []);
+      const pending = pendingMessages.get(currentConvId);
+      if (pending) mergeMessages([...pending.values()]);
+      lastMsgId = Math.max(lastMsgId, renderedMaxMessageId());
       scrollFeedToBottom();
       clearReply();
       roomDropdown?.setAttribute('hidden', '');
@@ -1174,7 +1239,11 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
     window.openConversation = async function (event, convId, url, pushHistory = true) {
       if (event) event.preventDefault();
       if (convId === currentConvId && pushHistory) {
+        // Re-opening the previewed conversation: the feed may be
+        // stale (messages arrived while only the list was visible),
+        // so sync from the server instead of just showing the room.
         showRoomOnMobile();
+        await syncConversationMessages(convId);
         markCurrentConversationRead();
         return false;
       }
@@ -1183,11 +1252,11 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       if (cached && (Date.now() - cached.ts) < 15000) {
         applyConversationData(cached.data, url, pushHistory);
         showRoomOnMobile();
-        markCurrentConversationRead();
         window.subscribeConvChannel?.(convId);
-        fetchConvData(convId).then((fresh) => {
-          if (fresh && currentConvId === convId) applyConversationData(fresh, url, false);
-        }).catch(() => {});
+        // Cached data can be stale: merge the newest server messages
+        // into the feed (no duplicates) before marking read.
+        await syncConversationMessages(convId);
+        markCurrentConversationRead();
         return false;
       }
 
@@ -1199,6 +1268,8 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       applyConversationData(data, url, pushHistory);
       showRoomOnMobile();
       window.subscribeConvChannel?.(convId);
+      await syncConversationMessages(convId);
+      markCurrentConversationRead();
       return false;
     };
 
@@ -1384,8 +1455,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
           try { localStorage.removeItem(resumeKey); } catch (e) {}
           tempEl.remove();
           if (compData.message) {
-            appendMessage(compData.message);
-            lastMsgId = Math.max(lastMsgId, compData.message.id);
+            if (appendMessage(compData.message)) lastMsgId = Math.max(lastMsgId, compData.message.id);
           }
         } catch (err) {
           if (!aborted && statusEl) {
@@ -1408,8 +1478,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
           const data = await res.json();
           if (data.message) {
             tempEl.remove();
-            appendMessage(data.message);
-            lastMsgId = Math.max(lastMsgId, data.message.id);
+            if (appendMessage(data.message)) lastMsgId = Math.max(lastMsgId, data.message.id);
             const item = document.querySelector(`.chat-list-item[data-conv-id="${currentConvId}"]`);
             if (item) {
               const prevEl = item.querySelector('[data-last-preview]');
@@ -1549,10 +1618,10 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
     }
 
     function appendMessage(m) {
-      if (document.querySelector(`[data-message-id="${m.id}"]`)) return;
+      if (feed.querySelector(`[data-message-id="${m.id}"]`)) return true;
       const wasAtBottom = (feed.scrollHeight - feed.scrollTop - feed.clientHeight) < 120;
-      const div = buildMessageElement(m);
-      feed.appendChild(div);
+      mergeMessages([m]);
+      if (!feed.querySelector(`[data-message-id="${m.id}"]`)) return false;
       if (wasAtBottom || m.is_mine) {
         scrollFeedToBottom(true);
         document.getElementById('new-msg-pill')?.setAttribute('hidden', '');
@@ -1560,6 +1629,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         document.getElementById('new-msg-pill')?.removeAttribute('hidden');
         scrollToBottomBtn?.removeAttribute('hidden');
       }
+      return true;
     }
 
     function escapeHtml(str) {
@@ -1599,15 +1669,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
             refreshChatList();
           } else {
           // Sync missed messages after temporary disconnect / airplane mode
-          fetch(`/chat/${currentConvId}/poll?after_id=${lastMsgId}&visible=1`, {
-            headers: { 'Accept': 'application/json' },
-          }).then(r => r.ok ? r.json() : null).then(data => {
-            if (!data) return;
-            (data.messages || []).forEach(m => {
-              appendMessage(m);
-              lastMsgId = Math.max(lastMsgId, m.id);
-            });
-          }).catch(() => {});
+          syncConversationMessages(currentConvId).catch(() => {});
           }
         }
         if (!nowConnected) wasDisconnected = true;
@@ -1654,9 +1716,9 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         // On the mobile list page currentConvId still points at the
         // previewed conversation, but the user has not opened it.
         const roomVisible = cid === currentConvId && window.floweraRoomVisible();
+        if (incoming && !roomVisible) rememberPendingMessage(cid, data.message);
         if (cid === currentConvId && incoming) {
-          appendMessage(data.message);
-          lastMsgId = Math.max(lastMsgId, data.message.id);
+          if (appendMessage(data.message)) lastMsgId = Math.max(lastMsgId, data.message.id);
           playNotificationChime();
           if (roomVisible) {
             fetch(`/chat/${currentConvId}/read`, {
@@ -1741,7 +1803,9 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
 
     document.addEventListener('visibilitychange', () => {
       if (window.floweraRoomVisible()) {
-        markCurrentConversationRead();
+        syncConversationMessages(currentConvId)
+          .then(() => markCurrentConversationRead())
+          .catch(() => {});
       }
     });
 
@@ -1796,17 +1860,17 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         return;
       }
       try {
-        const res = await fetch(`/chat/${currentConvId}/poll?after_id=${lastMsgId}&visible=1`, {
+        const res = await fetch(`/chat/${currentConvId}/poll?after_id=${renderedMaxMessageId()}&visible=1`, {
           headers: { 'Accept': 'application/json' },
         });
         if (!res.ok) return;
         const data = await res.json();
         let hasIncoming = false;
+        mergeMessages(data.messages || []);
         (data.messages || []).forEach(m => {
-          appendMessage(m);
-          lastMsgId = Math.max(lastMsgId, m.id);
           if (!m.is_mine) hasIncoming = true;
         });
+        if (data.has_more) await syncConversationMessages(currentConvId);
         if (hasIncoming) {
           fetch(`/chat/${currentConvId}/delivered`, {
             method: 'POST',

@@ -109,6 +109,33 @@ class UnreadBadgeTest extends TestCase
         $this->assertSame(0, $this->unreadFor($pakRiza, $conversation));
     }
 
+    public function test_opening_room_data_and_poll_return_latest_worker_message(): void
+    {
+        [$pakRiza, $anto, $worker, $conversation, $token] = $this->makeUsersAndWorker();
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->postJson("/api/worker/conversations/{$conversation->id}/messages", ['body' => 'Pesan test badge'])
+            ->assertStatus(201);
+
+        // The sync the room runs when opened from the list must return
+        // the newest message, so it renders without a reload.
+        $this->actingAs($pakRiza)
+            ->getJson("/chat/{$conversation->id}/data")
+            ->assertOk()
+            ->assertJsonPath('messages.0.body', 'Pesan test badge');
+        $this->assertSame(0, $this->unreadFor($pakRiza, $conversation));
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->postJson("/api/worker/conversations/{$conversation->id}/messages", ['body' => 'Pesan kedua'])
+            ->assertStatus(201);
+
+        // Polling from a stale feed position returns the missing message.
+        $this->actingAs($pakRiza)
+            ->getJson("/chat/{$conversation->id}/poll?after_id=0&visible=1")
+            ->assertOk()
+            ->assertJsonPath('messages.1.body', 'Pesan kedua');
+    }
+
     public function test_visible_poll_clears_unread(): void
     {
         [$pakRiza, $anto, $worker, $conversation, $token] = $this->makeUsersAndWorker();
