@@ -44,6 +44,13 @@ class User extends Authenticatable
         ];
     }
 
+    /** Avatar served through the authenticated /media route; the
+     *  original file is used as-is so animated WebP/GIF keep moving. */
+    public function getAvatarUrlAttribute(): ?string
+    {
+        return $this->avatar_path ? url('/media/' . ltrim($this->avatar_path, '/')) : null;
+    }
+
     public function getInitialsAttribute(): string
     {
         $parts = preg_split('/\s+/', trim($this->name)) ?: [];

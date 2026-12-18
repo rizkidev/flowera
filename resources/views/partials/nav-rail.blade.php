@@ -53,11 +53,10 @@
 
     @if($navUser)
       <a href="{{ route('settings.index', 'profil') }}" aria-label="Profil {{ $navUser->name }}" title="{{ $navUser->name }}"
-         class="w-9 h-9 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center font-body text-label-md overflow-hidden">
+         class="w-9 h-9 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center font-body text-label-md overflow-hidden relative">
+        {{ $navUser->initials }}
         @if($navUser->avatar_path)
-          <img src="{{ asset('storage/' . $navUser->avatar_path) }}" alt="{{ $navUser->name }}" class="w-full h-full object-cover">
-        @else
-          {{ $navUser->initials }}
+          <img src="{{ $navUser->avatar_url }}" alt="{{ $navUser->name }}" class="absolute inset-0 w-full h-full object-cover" onerror="this.remove()">
         @endif
       </a>
     @endif

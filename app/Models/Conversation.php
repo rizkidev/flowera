@@ -87,6 +87,17 @@ class Conversation extends Model
         return $this->otherParticipant($currentUserId)?->name ?? 'Obrolan Pribadi';
     }
 
+    /** Group avatar if set, otherwise the other participant's avatar
+     *  for private chats. Null means: render initials. */
+    public function displayAvatarUrlFor(int $currentUserId): ?string
+    {
+        if ($this->isGroup()) {
+            return $this->avatar_path ? url('/media/' . ltrim($this->avatar_path, '/')) : null;
+        }
+
+        return $this->otherParticipant($currentUserId)?->avatar_url;
+    }
+
     public function displayInitialsFor(int $currentUserId): string
     {
         if ($this->isGroup()) {

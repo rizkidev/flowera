@@ -385,6 +385,8 @@ class ChunkedUploadController extends Controller
             'id' => $message->id,
             'sender_id' => $message->sender_id,
             'sender_name' => $message->sender->name,
+            'sender_initials' => $message->sender->initials,
+            'sender_avatar_url' => $message->sender->avatar_url,
             'is_mine' => ! $isWorker,
             'body' => $message->body,
             'attachment_url' => url('/media/' . $message->attachment_path),

@@ -43,6 +43,7 @@ class BootstrapController extends Controller
                 'id' => $conv->id,
                 'name' => $conv->displayNameFor($user->id),
                 'initials' => $conv->displayInitialsFor($user->id),
+                'avatar_url' => $conv->displayAvatarUrlFor($user->id),
                 'is_group' => $conv->isGroup(),
                 'last_time' => $lastTime,
                 'preview' => $preview,
@@ -66,6 +67,8 @@ class BootstrapController extends Controller
                     'id' => $m->id,
                     'sender_id' => $m->sender_id,
                     'sender_name' => $m->sender?->name,
+                    'sender_initials' => $m->sender?->initials,
+                    'sender_avatar_url' => $m->sender?->avatar_url,
                     'is_mine' => $m->sender_id === $user->id,
                     'body' => $m->body,
                     'attachment_url' => $m->attachment_path ? url('/media/' . $m->attachment_path) : null,
@@ -93,11 +96,12 @@ class BootstrapController extends Controller
             ->where('status', 'aktif')
             ->orderBy('name')
             ->take(200)
-            ->get(['id', 'name', 'division', 'job_title', 'is_online'])
+            ->get(['id', 'name', 'division', 'job_title', 'is_online', 'avatar_path'])
             ->map(fn (User $c) => [
                 'id' => $c->id,
                 'name' => $c->name,
                 'initials' => $c->initials,
+                'avatar_url' => $c->avatar_url,
                 'division' => $c->division,
                 'job_title' => $c->job_title,
                 'is_online' => (bool) $c->is_online,
@@ -122,6 +126,7 @@ class BootstrapController extends Controller
                 'role' => $user->role,
                 'is_admin' => $user->isAdmin(),
                 'initials' => $user->initials,
+                'avatar_url' => $user->avatar_url,
             ],
             'settings' => $basicSettings,
             'contacts' => $contacts,

@@ -144,9 +144,7 @@
            onclick="return openConversation(event, {{ $conv->id }}, '{{ route('chat.show', $conv) }}')"
            class="chat-list-item w-full px-gutter-lg py-gutter-md flex items-center gap-gutter-md text-left transition-colors {{ $isActive ? 'bg-light-surface-container-low dark:bg-dark-surface-container' : 'hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/40' }}">
           <div class="relative shrink-0">
-            <div class="w-12 h-12 rounded-full {{ $conv->isGroup() ? 'bg-light-primary-container text-light-on-primary' : 'bg-light-secondary-container text-light-on-secondary-container' }} flex items-center justify-center font-headline text-title-md">
-              {{ $conv->displayInitialsFor($user->id) }}
-            </div>
+@include('partials.avatar', ['url' => $conv->displayAvatarUrlFor($user->id), 'initials' => $conv->displayInitialsFor($user->id), 'alt' => $conv->displayNameFor($user->id), 'class' => 'w-12 h-12 text-title-md', 'tone' => $conv->isGroup() ? 'bg-light-primary-container text-light-on-primary' : 'bg-light-secondary-container text-light-on-secondary-container'])
             @if($isOnline)
               <span class="absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-success border-2 border-light-surface-container-lowest"></span>
             @endif
@@ -209,9 +207,7 @@
             <span class="material-symbols-outlined text-[22px]">arrow_back</span>
           </a>
           <a id="chat-header-link" href="{{ $headerLink }}" class="flex items-center gap-gutter-md hover:opacity-85 transition-opacity min-w-0">
-            <div id="chat-header-avatar" class="w-10 h-10 rounded-full {{ $activeConversation->isGroup() ? 'bg-light-primary-container text-light-on-primary' : 'bg-light-secondary-container text-light-on-secondary-container' }} flex items-center justify-center font-headline text-title-md shrink-0">
-              {{ $activeConversation->displayInitialsFor($user->id) }}
-            </div>
+<span id="chat-header-avatar">@include('partials.avatar', ['url' => $activeConversation->displayAvatarUrlFor($user->id), 'initials' => $activeConversation->displayInitialsFor($user->id), 'alt' => $activeConversation->displayNameFor($user->id), 'class' => 'w-10 h-10 text-title-md', 'tone' => $activeConversation->isGroup() ? 'bg-light-primary-container text-light-on-primary' : 'bg-light-secondary-container text-light-on-secondary-container'])</span>
             <div class="min-w-0">
               <h2 id="chat-header-name" class="text-title-md text-light-on-surface dark:text-dark-on-surface truncate">{{ $activeConversation->displayNameFor($user->id) }}</h2>
               <p id="chat-header-subtitle" class="text-body-sm text-light-on-surface-variant truncate">
@@ -347,8 +343,11 @@
           @endphp
           <div data-message-id="{{ $msg->id }}"
                class="group relative max-w-[85%] lg:max-w-lg rounded-lg px-gutter-lg py-gutter-md shadow-sm {{ $isMine ? 'self-end bg-light-primary-container text-light-on-primary rounded-tr-sm' : 'self-start bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface rounded-tl-sm border border-light-outline-variant/40 dark:border-dark-outline-variant/40' }}">
-            @if(!$isMine && $activeConversation->isGroup())
-              <p class="text-label-md text-light-primary dark:text-dark-primary mb-1">{{ $msg->sender->name }}</p>
+@if(!$isMine && $activeConversation->isGroup())
+              <div class="flex items-center gap-1.5 mb-1">
+                @include('partials.avatar', ['url' => $msg->sender->avatar_url, 'initials' => $msg->sender->initials, 'alt' => $msg->sender->name, 'class' => 'w-5 h-5 text-[9px]'])
+                <p class="text-label-md text-light-primary dark:text-dark-primary">{{ $msg->sender->name }}</p>
+              </div>
             @endif
 
             @if($msg->replyTo)
@@ -522,7 +521,7 @@
           <input type="hidden" name="user_id" value="{{ $contact->id }}">
           <button type="submit" class="w-full py-gutter-md flex items-center justify-between hover:bg-light-surface-container-low rounded-lg px-2 text-left cursor-pointer">
             <div class="flex items-center gap-gutter-md">
-              <div class="w-10 h-10 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center font-headline text-label-lg">{{ $contact->initials }}</div>
+@include('partials.avatar', ['url' => $contact->avatar_url, 'initials' => $contact->initials, 'alt' => $contact->name, 'class' => 'w-10 h-10 text-label-lg'])
               <div>
                 <p class="text-body-md font-semibold text-light-on-surface dark:text-dark-on-surface">{{ $contact->name }}</p>
                 <p class="text-body-sm text-light-on-surface-variant">{{ $contact->division }} • {{ $contact->is_online ? 'Online' : 'Offline' }}</p>
@@ -876,6 +875,7 @@
               'id' => $p->id,
               'name' => $p->name,
               'initials' => $p->initials,
+              'avatar_url' => $p->avatar_url,
               'division' => $p->division,
           ])->values()
           : [];
@@ -908,7 +908,7 @@
       }
       mentionPopover.innerHTML = filtered.map(m => `
         <button type="button" onclick="insertMention('${m.name.replace(/'/g, "\\'")}')" class="w-full px-3 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high flex items-center gap-2.5 text-left cursor-pointer">
-          <span class="w-7 h-7 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center text-label-sm shrink-0">${m.initials}</span>
+${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm')}
           <span class="min-w-0 flex-1">
             <span class="block text-body-sm font-semibold truncate">${m.name}</span>
             <span class="block text-label-sm text-light-on-surface-variant truncate">${m.division}</span>
@@ -965,8 +965,8 @@
       // Update header
       document.getElementById('chat-header-link').href = data.header_link;
       const avatarEl = document.getElementById('chat-header-avatar');
-      avatarEl.textContent = data.initials;
-      avatarEl.className = `w-10 h-10 rounded-full ${currentIsGroup ? 'bg-light-primary-container text-light-on-primary' : 'bg-light-secondary-container text-light-on-secondary-container'} flex items-center justify-center font-headline text-title-md shrink-0`;
+      avatarEl.innerHTML = avatarHtml(data.avatar_url, data.initials, data.name, 'w-10 h-10 text-title-md',
+        currentIsGroup ? 'bg-light-primary-container text-light-on-primary' : 'bg-light-secondary-container text-light-on-secondary-container');
       document.getElementById('chat-header-name').textContent = data.name;
       document.getElementById('chat-header-subtitle').textContent = data.subtitle;
       document.getElementById('chat-info-btn').href = data.header_link;
@@ -1133,6 +1133,8 @@
         id: tempId,
         is_mine: true,
         sender_name: @json($user->name),
+        sender_initials: @json($user->initials),
+        sender_avatar_url: @json($user->avatar_url),
         body: bodyVal || null,
         attachment_name: hasFile ? document.getElementById('attachment-input').files[0].name : null,
         time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace(':', '.'),
@@ -1268,6 +1270,14 @@
       await sendRequest();
     });
 
+    // Avatar <img> over initials; onerror removes the img so the
+    // initials underneath show. Original file: animated WebP moves.
+    function avatarHtml(url, initials, name, sizeClass, tone) {
+      const toneCls = tone || 'bg-light-secondary-container text-light-on-secondary-container';
+      const img = url ? `<img src="${escapeHtml(url)}" alt="${escapeHtml(name || '')}" loading="lazy" decoding="async" class="absolute inset-0 w-full h-full object-cover" onerror="this.remove()">` : '';
+      return `<span data-avatar class="${sizeClass} rounded-full ${toneCls} flex items-center justify-center font-headline shrink-0 overflow-hidden relative"><span data-avatar-initials aria-hidden="true">${escapeHtml(initials || 'FL')}</span>${img}</span>`;
+    }
+
     function buildMessageElement(m) {
       const div = document.createElement('div');
       div.dataset.messageId = m.id;
@@ -1275,7 +1285,7 @@
 
       let html = '';
       if (!m.is_mine && currentIsGroup) {
-        html += `<p class="text-label-md text-light-primary mb-1">${escapeHtml(m.sender_name)}</p>`;
+        html += `<div class="flex items-center gap-1.5 mb-1">${avatarHtml(m.sender_avatar_url, m.sender_initials, m.sender_name, 'w-5 h-5 text-[9px]')}<p class="text-label-md text-light-primary">${escapeHtml(m.sender_name)}</p></div>`;
       }
       if (m.reply_to) {
         html += `<div class="px-gutter-md py-gutter-sm mb-gutter-sm rounded ${m.is_mine ? 'bg-black/15 border-l-4 border-white/70' : 'bg-light-surface-container-low border-l-4 border-light-primary'}"><p class="text-label-md">${escapeHtml(m.reply_to.sender_name)}</p><p class="text-body-sm truncate">${escapeHtml(m.reply_to.body)}</p></div>`;

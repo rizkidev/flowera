@@ -375,15 +375,16 @@
       function bootstrapSummaryHtml(path) {
         const data = window.__floweraBootstrap;
         if (!data) return null;
-        const row = (title, sub) => `<div class="px-gutter-lg py-gutter-md border-b border-light-outline-variant/40"><p class="text-title-md truncate">${escHtml(title)}</p><p class="text-body-md text-light-on-surface-variant truncate">${escHtml(sub || '')}</p></div>`;
+        const avatar = (url, initials, name) => `<span data-avatar class="w-11 h-11 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center font-headline text-label-lg shrink-0 overflow-hidden relative"><span aria-hidden="true">${escHtml(initials || 'FL')}</span>${url ? `<img src="${escHtml(url)}" alt="${escHtml(name || '')}" loading="lazy" decoding="async" class="absolute inset-0 w-full h-full object-cover" onerror="this.remove()">` : ''}</span>`;
+        const row = (title, sub, url, initials) => `<div class="px-gutter-lg py-gutter-md border-b border-light-outline-variant/40 flex items-center gap-gutter-md">${avatar(url, initials, title)}<div class="min-w-0"><p class="text-title-md truncate">${escHtml(title)}</p><p class="text-body-md text-light-on-surface-variant truncate">${escHtml(sub || '')}</p></div></div>`;
         let title = null; let rows = '';
         if (path === '/chat' || path.startsWith('/chat?')) {
           title = 'Chat';
           rows = (data.conversations || []).filter((c) => !c.is_archived).slice(0, 30)
-            .map((c) => row(c.name, `${c.preview || ''}${c.unread_count ? '  •  ' + c.unread_count + ' belum dibaca' : ''}`)).join('');
+            .map((c) => row(c.name, `${c.preview || ''}${c.unread_count ? '  •  ' + c.unread_count + ' belum dibaca' : ''}`, c.avatar_url, c.initials)).join('');
         } else if (path.startsWith('/groups')) {
           title = 'Grup & Komunitas';
-          rows = (data.groups || []).slice(0, 30).map((c) => row(c.name, c.preview)).join('')
+          rows = (data.groups || []).slice(0, 30).map((c) => row(c.name, c.preview, c.avatar_url, c.initials)).join('')
             || row('Belum ada grup', '');
         } else if (path.startsWith('/token-tracker')) {
           title = 'Token Tracker';
@@ -392,10 +393,10 @@
             || row('Belum ada laporan token', '');
         } else if (path.startsWith('/settings')) {
           title = 'Pengaturan & Profil';
-          rows = row(data.user?.name, data.user?.email)
+          rows = row(data.user?.name, data.user?.email, data.user?.avatar_url, data.user?.initials)
             + row('Tema', data.settings?.theme || '-')
             + row('Bahasa', data.settings?.language || '-')
-            + (data.contacts || []).slice(0, 20).map((c) => row(c.name, c.division || c.job_title || '')).join('');
+            + (data.contacts || []).slice(0, 20).map((c) => row(c.name, c.division || c.job_title || '', c.avatar_url, c.initials)).join('');
         }
         if (!title) return null;
         return `<div class="min-h-screen bg-light-surface dark:bg-dark-surface"><header class="px-gutter-lg py-gutter-xl"><h1 class="font-headline text-headline-lg">${escHtml(title)}</h1><p class="text-body-sm text-light-on-surface-variant">Memuat versi terbaru…</p></header><div>${rows}</div></div>`;
@@ -429,6 +430,15 @@
           if (preview && c.preview) preview.textContent = c.preview;
           const time = item.querySelector('[data-last-time]');
           if (time && c.last_time) time.textContent = c.last_time;
+          const av = item.querySelector('[data-avatar]');
+          if (av && c.avatar_url && !av.querySelector('img')) {
+            const img = document.createElement('img');
+            img.src = c.avatar_url; img.alt = c.name || '';
+            img.loading = 'lazy'; img.decoding = 'async';
+            img.className = 'absolute inset-0 w-full h-full object-cover';
+            img.onerror = () => img.remove();
+            av.appendChild(img);
+          }
         });
       };
       const isChatPage = () => window.location.pathname.startsWith('/chat');

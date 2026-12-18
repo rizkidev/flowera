@@ -14,9 +14,7 @@
   <main class="hidden lg:flex flex-col bg-light-surface-container-low dark:bg-dark-surface border-r border-light-outline-variant/60 min-h-screen">
     <header class="px-gutter-xl py-gutter-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-b border-light-outline-variant/60 flex items-center justify-between">
       <a href="{{ route('chat.show', $conversation) }}" class="flex items-center gap-gutter-md hover:opacity-85">
-        <div class="w-10 h-10 rounded-full bg-light-primary-container text-light-on-primary flex items-center justify-center font-headline text-title-md">
-          {{ $conversation->displayInitialsFor($user->id) }}
-        </div>
+@include('partials.avatar', ['url' => $conversation->displayAvatarUrlFor($user->id), 'initials' => $conversation->displayInitialsFor($user->id), 'alt' => $conversation->name, 'class' => 'w-10 h-10 text-title-md', 'tone' => 'bg-light-primary-container text-light-on-primary'])
         <div>
           <h2 class="text-title-md text-light-on-surface dark:text-dark-on-surface">{{ $conversation->name }}</h2>
           <p class="text-body-sm text-light-on-surface-variant">{{ $conversation->participants->count() }} anggota • <span class="text-success font-semibold">{{ $onlineCount }} online</span></p>
@@ -36,7 +34,7 @@
         @php $mine = $rm->sender_id === $user->id; @endphp
         <div class="max-w-lg rounded-lg px-gutter-lg py-gutter-md shadow-sm {{ $mine ? 'self-end bg-light-primary-container text-light-on-primary rounded-tr-sm' : 'self-start bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface rounded-tl-sm border border-light-outline-variant/40' }}">
           @if(!$mine)
-            <p class="text-label-md text-light-primary mb-1">{{ $rm->sender->name }}</p>
+<div class="flex items-center gap-1.5 mb-1">@include('partials.avatar', ['url' => $rm->sender->avatar_url, 'initials' => $rm->sender->initials, 'alt' => $rm->sender->name, 'class' => 'w-5 h-5 text-[9px]'])<p class="text-label-md text-light-primary">{{ $rm->sender->name }}</p></div>
           @endif
           <p class="text-body-md">{{ $rm->body ?? $rm->attachment_name }}</p>
           <div class="flex justify-end mt-1 text-body-sm opacity-80">{{ $rm->created_at->format('H.i') }}</div>
@@ -63,9 +61,7 @@
 
     <div class="flex-1 flex flex-col divide-y divide-light-surface-container dark:divide-dark-outline-variant/40">
       <div class="px-gutter-xl py-gutter-xl flex flex-col items-center text-center gap-gutter-sm">
-        <div class="w-24 h-24 rounded-full bg-light-primary-container text-light-on-primary flex items-center justify-center font-headline text-display-lg shadow-sm">
-          {{ $conversation->displayInitialsFor($user->id) }}
-        </div>
+@include('partials.avatar', ['url' => $conversation->displayAvatarUrlFor($user->id), 'initials' => $conversation->displayInitialsFor($user->id), 'alt' => $conversation->name, 'class' => 'w-24 h-24 text-display-lg shadow-sm', 'tone' => 'bg-light-primary-container text-light-on-primary'])
         <h2 class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface mt-1">{{ $conversation->name }}</h2>
         <p class="text-body-md text-light-on-surface-variant">Grup • {{ $conversation->participants->count() }} anggota</p>
       </div>
@@ -138,7 +134,7 @@
         @foreach($conversation->participants as $member)
           <div class="flex items-center justify-between py-1">
             <a href="{{ route('contacts.show', $member) }}" class="flex items-center gap-gutter-md hover:opacity-80">
-              <div class="w-9 h-9 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center text-label-md">{{ $member->initials }}</div>
+@include('partials.avatar', ['url' => $member->avatar_url, 'initials' => $member->initials, 'alt' => $member->name, 'class' => 'w-9 h-9 text-label-md'])
               <div>
                 <p class="text-body-md text-light-on-surface dark:text-dark-on-surface font-semibold">
                   {{ $member->id === $user->id ? 'Anda (' . $member->name . ')' : $member->name }}

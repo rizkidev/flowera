@@ -210,11 +210,13 @@ class ChatController extends Controller
                     'id' => $p->id,
                     'name' => $p->name,
                     'initials' => $p->initials,
+                    'avatar_url' => $p->avatar_url,
                     'division' => $p->division,
                 ])->values()
                 : [],
             'name' => $conversation->displayNameFor($user->id),
             'initials' => $conversation->displayInitialsFor($user->id),
+            'avatar_url' => $conversation->displayAvatarUrlFor($user->id),
             'subtitle' => $subtitle,
             'is_online' => ! $conversation->isGroup() && ($otherUser?->is_online ?? false),
             'header_link' => $headerLink,
@@ -492,6 +494,8 @@ class ChatController extends Controller
                 $toast = [
                     'conversation_id' => $otherUnread->conversation_id,
                     'sender_name' => $latest->sender->name,
+                    'sender_initials' => $latest->sender->initials,
+                    'sender_avatar_url' => $latest->sender->avatar_url,
                     'body' => $latest->body ?? 'Mengirim lampiran',
                     'time' => $latest->created_at->format('H.i'),
                 ];
@@ -533,6 +537,9 @@ class ChatController extends Controller
 
                 return [
                     'id' => $conv->id,
+                    'name' => $conv->displayNameFor($user->id),
+                    'initials' => $conv->displayInitialsFor($user->id),
+                    'avatar_url' => $conv->displayAvatarUrlFor($user->id),
                     'last_time' => $lastTime,
                     'preview' => $preview,
                     'unread_count' => (int) $conv->pivot->unread_count,
@@ -635,6 +642,8 @@ class ChatController extends Controller
             'id' => $m->id,
             'sender_id' => $m->sender_id,
             'sender_name' => $m->sender->name,
+            'sender_initials' => $m->sender->initials,
+            'sender_avatar_url' => $m->sender->avatar_url,
             'is_mine' => $m->sender_id === $currentUserId,
             'body' => $m->body,
             'attachment_url' => $m->attachment_path ? url('/media/' . $m->attachment_path) : null,

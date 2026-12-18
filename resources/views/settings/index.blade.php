@@ -37,11 +37,10 @@
 
     <a href="{{ route('settings.index', 'profil') }}"
        class="mx-gutter-md mb-gutter-sm p-gutter-md rounded-lg bg-light-surface-container-low dark:bg-dark-surface-container flex items-center gap-gutter-md text-left hover:bg-light-surface-container transition-colors">
-      <div class="w-14 h-14 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center font-headline text-headline-sm shrink-0 overflow-hidden">
+      <div class="w-14 h-14 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center font-headline text-headline-sm shrink-0 overflow-hidden relative">
+        {{ $user->initials }}
         @if($user->avatar_path)
-          <img src="{{ asset('storage/' . $user->avatar_path) }}" alt="{{ $user->name }}" class="w-full h-full object-cover">
-        @else
-          {{ $user->initials }}
+          <img src="{{ $user->avatar_url }}" alt="{{ $user->name }}" class="absolute inset-0 w-full h-full object-cover" onerror="this.remove()">
         @endif
       </div>
       <div class="min-w-0 flex-1">
@@ -99,11 +98,10 @@
           <form method="POST" action="{{ route('settings.profile') }}" enctype="multipart/form-data" class="flex flex-col gap-gutter-lg">
             @csrf
             <div class="flex items-center gap-gutter-lg">
-              <div class="w-20 h-20 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center font-headline text-headline-lg shrink-0 overflow-hidden">
+              <div class="w-20 h-20 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center font-headline text-headline-lg shrink-0 overflow-hidden relative">
+                {{ $user->initials }}
                 @if($user->avatar_path)
-                  <img src="{{ asset('storage/' . $user->avatar_path) }}" alt="{{ $user->name }}" class="w-full h-full object-cover">
-                @else
-                  {{ $user->initials }}
+                  <img src="{{ $user->avatar_url }}" alt="{{ $user->name }}" class="absolute inset-0 w-full h-full object-cover" onerror="this.remove()">
                 @endif
               </div>
               <div class="flex flex-col gap-gutter-xs">

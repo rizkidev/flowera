@@ -415,6 +415,8 @@ class MuseWorkerController extends Controller
                 return [
                     'id' => $conv->id,
                     'name' => $conv->displayNameFor($worker->flowera_user_id),
+                    'initials' => $conv->displayInitialsFor($worker->flowera_user_id),
+                    'avatar_url' => $conv->displayAvatarUrlFor($worker->flowera_user_id),
                     'is_group' => $conv->isGroup(),
                     'last_message' => $lastMsg ? [
                         'id' => $lastMsg->id,
@@ -565,7 +567,7 @@ class MuseWorkerController extends Controller
 
         $messages = $conversation->messages()
             ->where('id', '>', $afterId)
-            ->with('sender:id,name')
+            ->with('sender:id,name,avatar_path')
             ->orderBy('id')
             ->limit($limit + 1)
             ->get()
@@ -573,6 +575,8 @@ class MuseWorkerController extends Controller
                 'id' => $m->id,
                 'sender_id' => $m->sender_id,
                 'sender_name' => $m->sender?->name,
+                'sender_initials' => $m->sender?->initials,
+                'sender_avatar_url' => $m->sender?->avatar_url,
                 'body' => $m->body,
                 'attachment_url' => $m->attachment_path ? asset('storage/' . $m->attachment_path) : null,
                 'attachment_name' => $m->attachment_name,
@@ -663,6 +667,8 @@ class MuseWorkerController extends Controller
             'id' => $message->id,
             'sender_id' => $message->sender_id,
             'sender_name' => $message->sender?->name ?? $worker->name,
+            'sender_initials' => $message->sender?->initials,
+            'sender_avatar_url' => $message->sender?->avatar_url,
             'is_mine' => false,
             'body' => $message->body,
             'attachment_url' => null,

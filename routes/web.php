@@ -45,6 +45,11 @@ $servePublicFile = function (\Illuminate\Http\Request $request, string $path) {
     $isMedia = ! $dangerous && (str_starts_with($mime, 'image/')
         || str_starts_with($mime, 'video/') || str_starts_with($mime, 'audio/'));
     $headers = [
+        // Avatars are immutable (random stored names): let the phone
+        // cache them privately so lists/headers don't refetch.
+        'Cache-Control' => str_starts_with($relative, 'avatars/')
+            ? 'private, max-age=86400'
+            : 'private, no-store',
         'Content-Type' => $dangerous ? 'application/octet-stream' : $mime,
         'X-Content-Type-Options' => 'nosniff',
         'Content-Security-Policy' => "default-src 'none'; sandbox",
