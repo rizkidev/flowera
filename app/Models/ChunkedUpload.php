@@ -16,6 +16,8 @@ class ChunkedUpload extends Model
         'total_chunks',
         'received_chunks',
         'caption',
+        'mentioned_user_ids',
+        'mention_all',
         'reply_to_id',
         'is_worker',
         'expires_at',
@@ -27,6 +29,8 @@ class ChunkedUpload extends Model
     {
         return [
             'received_chunks' => 'array',
+            'mentioned_user_ids' => 'array',
+            'mention_all' => 'boolean',
             'is_worker' => 'boolean',
             'expires_at' => 'datetime',
         ];

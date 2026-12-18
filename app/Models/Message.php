@@ -15,6 +15,7 @@ class Message extends Model
         'reply_to_id',
         'client_message_id',
         'body',
+        'mention_all',
         'attachment_path',
         'attachment_name',
         'attachment_type',
@@ -30,6 +31,7 @@ class Message extends Model
             'read_at' => 'datetime',
             'delivered_at' => 'datetime',
             'deleted_for_everyone_at' => 'datetime',
+            'mention_all' => 'boolean',
         ];
     }
 
@@ -64,6 +66,17 @@ class Message extends Model
     public function replies(): HasMany
     {
         return $this->hasMany(Message::class, 'reply_to_id');
+    }
+
+    public function mentions(): HasMany
+    {
+        return $this->hasMany(MessageMention::class);
+    }
+
+    public function mentionedUsers(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'message_mentions')
+            ->withPivot('created_at');
     }
 
     public function starredBy(): BelongsToMany

@@ -85,6 +85,7 @@ class MuseWebhook
                     'body' => $message->replyTo->body ?? ($message->replyTo->attachment_name ?? 'Lampiran'),
                 ] : null,
                 'created_at' => $message->created_at?->toIso8601String() ?? now()->toIso8601String(),
+                ...\App\Services\MessageMentions::payload($message),
             ],
         ];
 

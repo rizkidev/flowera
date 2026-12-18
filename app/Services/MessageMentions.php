@@ -1,0 +1,192 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Conversation;
+use App\Models\Message;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * Group @mentions, WhatsApp-style.
+ *
+ * Storage: one message_mentions row per tagged user (query "messages
+ * tagging me" = join on user_id), plus messages.mention_all when the
+ * sender used @all (rows are still written for every other
+ * participant, so unread-mention counting stays uniform).
+ * conversation_participants.mention_unread_count drives the "@"
+ * badge in the chat list and is cleared when the room is opened.
+ *
+ * The composer popover sends the exact mentioned_user_ids it picked
+ * (names can be multi-word); API senders without that list are
+ * parsed from the text: @all and @Participant Name.
+ */
+class MessageMentions
+{
+    /**
+     * Record mentions for a freshly created group message.
+     * Returns the mention payload for the formatted message.
+     */
+    public static function record(
+        Message $message,
+        Conversation $conversation,
+        ?array $explicitUserIds = null,
+        ?bool $explicitAll = null,
+    ): array {
+        if (! $conversation->isGroup() || ! self::ready()) {
+            return self::payload($message);
+        }
+
+        $participants = $conversation->participants()
+            ->get(['users.id', 'users.name'])
+            ->map(fn ($p) => ['id' => (int) $p->id, 'name' => (string) $p->name])
+            ->all();
+        $participantIds = array_column($participants, 'id');
+        $body = (string) ($message->body ?? '');
+
+        $mentionAll = $explicitAll === true
+            || (bool) preg_match('/(?<![\w@])@all(?![\w])/iu', $body);
+
+        $ids = [];
+        foreach ($explicitUserIds ?? [] as $id) {
+            $id = (int) $id;
+            // Only real group participants can be tagged; anything
+            // else from the client is ignored, never trusted.
+            if (in_array($id, $participantIds, true)) {
+                $ids[] = $id;
+            }
+        }
+
+        // Parse @Name from the text (longest names first so
+        // "Anto General Manager" wins over a shorter "Anto").
+        $byLength = $participants;
+        usort($byLength, fn ($a, $b) => mb_strlen($b['name']) <=> mb_strlen($a['name']));
+        foreach ($byLength as $participant) {
+            if ($participant['name'] === '') {
+                continue;
+            }
+            $pattern = '/(?<![\w@])@' . preg_quote($participant['name'], '/') . '(?![\w])/iu';
+            if (preg_match($pattern, $body)) {
+                $ids[] = $participant['id'];
+            }
+        }
+
+        if ($mentionAll) {
+            $ids = array_merge($ids, $participantIds);
+        }
+
+        // The sender tagging themselves is not a mention.
+        $ids = array_values(array_unique(array_filter(
+            $ids,
+            fn (int $id) => $id !== (int) $message->sender_id
+        )));
+
+        if ($mentionAll && Schema::hasColumn('messages', 'mention_all')) {
+            $message->forceFill(['mention_all' => true])->save();
+        }
+
+        $now = now();
+        foreach ($ids as $userId) {
+            $inserted = DB::table('message_mentions')->insertOrIgnore([
+                'message_id' => $message->id,
+                'user_id' => $userId,
+                'created_at' => $now,
+            ]);
+            if ($inserted > 0 && Schema::hasColumn('conversation_participants', 'mention_unread_count')) {
+                $conversation->participantRecords()
+                    ->where('user_id', $userId)
+                    ->increment('mention_unread_count');
+            }
+        }
+
+        $message->load('mentionedUsers');
+
+        return self::payload($message);
+    }
+
+    /** Mention fields merged into every formatted message payload. */
+    public static function payload(Message $message, ?int $currentUserId = null): array
+    {
+        $mentions = [];
+        if (self::ready()) {
+            $users = $message->relationLoaded('mentionedUsers')
+                ? $message->mentionedUsers
+                : $message->mentionedUsers()->get(['users.id', 'users.name']);
+            $mentions = $users
+                ->map(fn ($u) => ['user_id' => (int) $u->id, 'name' => $u->name])
+                ->values()
+                ->all();
+        }
+
+        $ids = array_column($mentions, 'user_id');
+
+        return [
+            'mentions' => $mentions,
+            'mentioned_user_ids' => $ids,
+            'mention_all' => (bool) ($message->mention_all ?? false),
+            'mentions_me' => $currentUserId !== null && in_array($currentUserId, $ids, true),
+        ];
+    }
+
+    /**
+     * Message body as safe HTML with tagged names highlighted.
+     * The stored body stays clean "@Name" text.
+     */
+    public static function renderHtml(Message $message, ?int $currentUserId = null): string
+    {
+        $html = e((string) ($message->body ?? ''));
+        if ($html === '' || ! self::ready()) {
+            return $html;
+        }
+
+        $payload = self::payload($message, $currentUserId);
+        $targets = [];
+        if ($payload['mention_all']) {
+            $targets[] = ['label' => 'all', 'me' => $currentUserId !== null
+                && (int) $message->sender_id !== $currentUserId];
+        }
+        foreach ($payload['mentions'] as $mention) {
+            $targets[] = [
+                'label' => $mention['name'],
+                'me' => $currentUserId !== null && $mention['user_id'] === $currentUserId,
+            ];
+        }
+        usort($targets, fn ($a, $b) => mb_strlen($b['label']) <=> mb_strlen($a['label']));
+
+        // Placeholder pass so a shorter name never matches inside an
+        // already-highlighted longer one.
+        $spans = [];
+        foreach ($targets as $target) {
+            $pattern = '/(?<![\w@])@' . preg_quote(e($target['label']), '/') . '(?![\w])/iu';
+            $html = preg_replace_callback($pattern, function (array $m) use (&$spans, $target) {
+                $class = $target['me']
+                    ? 'mention-tag mention-me font-semibold text-light-primary dark:text-dark-primary bg-light-primary/15 dark:bg-dark-primary/20 rounded px-0.5'
+                    : 'mention-tag font-semibold text-light-primary dark:text-dark-primary';
+                $key = "\u{E000}" . count($spans) . "\u{E001}";
+                $spans[$key] = '<span class="' . $class . '">' . $m[0] . '</span>';
+
+                return $key;
+            }, $html);
+        }
+
+        return strtr($html, $spans);
+    }
+
+    /** Clear the "@" badge counter when the room is opened/read. */
+    public static function clearUnread(Conversation $conversation, int $userId): void
+    {
+        if (! Schema::hasColumn('conversation_participants', 'mention_unread_count')) {
+            return;
+        }
+        $conversation->participantRecords()
+            ->where('user_id', $userId)
+            ->update(['mention_unread_count' => 0]);
+    }
+
+    private static function ready(): bool
+    {
+        static $ready = null;
+
+        return $ready ??= Schema::hasTable('message_mentions');
+    }
+}

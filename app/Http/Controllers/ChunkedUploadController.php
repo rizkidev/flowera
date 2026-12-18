@@ -8,6 +8,7 @@ use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\MuseWorker;
 use App\Models\User;
+use App\Services\MessageMentions;
 use App\Services\MuseWebhook;
 use App\Services\WebPushService;
 use Illuminate\Http\JsonResponse;
@@ -39,6 +40,9 @@ class ChunkedUploadController extends Controller
             'total_size' => ['required', 'integer', 'min:1', 'max:' . self::MAX_TOTAL_SIZE],
             'total_chunks' => ['required', 'integer', 'min:1', 'max:' . (int) ceil(self::MAX_TOTAL_SIZE / self::CHUNK_SIZE)],
             'caption' => ['nullable', 'string', 'max:5000'],
+            'mentioned_user_ids' => ['nullable', 'array', 'max:100'],
+            'mentioned_user_ids.*' => ['integer'],
+            'mention_all' => ['nullable', 'boolean'],
             'upload_id' => ['nullable', 'uuid'],
             'reply_to_id' => ['nullable', 'integer',
                 \Illuminate\Validation\Rule::exists('messages', 'id')
@@ -96,6 +100,8 @@ class ChunkedUploadController extends Controller
             'total_chunks' => $data['total_chunks'],
             'received_chunks' => [],
             'caption' => $data['caption'] ?? null,
+            'mentioned_user_ids' => $data['mentioned_user_ids'] ?? null,
+            'mention_all' => (bool) ($data['mention_all'] ?? false),
             'reply_to_id' => $data['reply_to_id'] ?? null,
             'is_worker' => $isWorker,
             'expires_at' => now()->addHours(24),
@@ -258,7 +264,9 @@ class ChunkedUploadController extends Controller
                 $actualSize,
                 $locked->caption,
                 $locked->reply_to_id,
-                $isWorker
+                $isWorker,
+                $locked->mentioned_user_ids,
+                $locked->mention_all ? true : null
             );
 
             $locked->update([
@@ -308,6 +316,9 @@ class ChunkedUploadController extends Controller
         $request->validate([
             'file' => ['required', 'file', 'max:' . (int) (self::MAX_TOTAL_SIZE / 1024)],
             'caption' => ['nullable', 'string', 'max:5000'],
+            'mentioned_user_ids' => ['nullable', 'array', 'max:100'],
+            'mentioned_user_ids.*' => ['integer'],
+            'mention_all' => ['nullable', 'boolean'],
         ]);
 
         $file = $request->file('file');
@@ -325,7 +336,9 @@ class ChunkedUploadController extends Controller
             filesize("{$attachDir}/{$randomName}"),
             $request->input('caption'),
             null,
-            true
+            true,
+            $request->input('mentioned_user_ids'),
+            $request->has('mention_all') ? $request->boolean('mention_all') : null,
         );
 
         return response()->json([
@@ -344,7 +357,9 @@ class ChunkedUploadController extends Controller
         int $size,
         ?string $caption,
         ?int $replyToId,
-        bool $isWorker
+        bool $isWorker,
+        ?array $mentionedUserIds = null,
+        ?bool $mentionAll = null
     ): array {
         $message = Message::create([
             'conversation_id' => $conversation->id,
@@ -362,6 +377,9 @@ class ChunkedUploadController extends Controller
             ->where('user_id', '!=', $user->id)
             ->increment('unread_count');
 
+        // Caption mentions: explicit ids from the composer when
+        // sent, otherwise @Name / @all parsed from the caption.
+        MessageMentions::record($message, $conversation, $mentionedUserIds, $mentionAll);
         \App\Services\MessageReceipts::markDeliveredIfRecipientOnline($conversation, $message);
         $message->load(['sender', 'replyTo.sender']);
 
@@ -400,6 +418,7 @@ class ChunkedUploadController extends Controller
             ] : null,
             'time' => $message->created_at->format('H.i'),
             ...\App\Services\MessageReceipts::payload($message),
+            ...MessageMentions::payload($message),
             'is_starred' => false,
         ];
     }

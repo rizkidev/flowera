@@ -118,9 +118,13 @@ class MessageReceipts
      */
     public static function markRead(Conversation $conversation, User $reader): int
     {
+        $values = ['unread_count' => 0, 'last_read_at' => now()];
+        if (Schema::hasColumn('conversation_participants', 'mention_unread_count')) {
+            $values['mention_unread_count'] = 0;
+        }
         $conversation->participantRecords()
             ->where('user_id', $reader->id)
-            ->update(['unread_count' => 0, 'last_read_at' => now()]);
+            ->update($values);
 
         $query = $conversation->messages()
             ->where('sender_id', '!=', $reader->id)

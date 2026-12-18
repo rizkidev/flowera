@@ -134,13 +134,14 @@
                 ? $conv->participants->where('id', '!=', $user->id)->where('is_online', true)->isNotEmpty()
                 : ($other?->is_online ?? false);
             $unread = (int) $conv->pivot->unread_count;
+            $mentionUnread = (int) ($conv->pivot->mention_unread_count ?? 0);
             $lastMsg = $conv->latestMessage;
             $lastTime = $lastMsg?->created_at?->isToday()
                 ? $lastMsg->created_at->format('H.i')
                 : ($lastMsg?->created_at?->isYesterday() ? 'Kemarin' : $lastMsg?->created_at?->format('d/m'));
         @endphp
         <a href="{{ route('chat.show', $conv) }}"
-           data-conv-id="{{ $conv->id }}" data-unread-count="{{ $unread }}"
+           data-conv-id="{{ $conv->id }}" data-unread-count="{{ $unread }}" data-mention-unread-count="{{ $mentionUnread }}"
            data-last-message-id="{{ $lastMsg?->id }}" data-last-sender-id="{{ $lastMsg?->sender_id }}"
            onclick="return openConversation(event, {{ $conv->id }}, '{{ route('chat.show', $conv) }}')"
            class="chat-list-item w-full px-gutter-lg py-gutter-md flex items-center gap-gutter-md text-left transition-colors {{ $isActive ? 'bg-light-surface-container-low dark:bg-dark-surface-container' : 'hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/40' }}">
@@ -177,6 +178,9 @@
               <div data-unread-wrap class="flex items-center gap-1 shrink-0">
                 @if($conv->pivot->is_muted)
                   <span class="material-symbols-outlined text-[15px] text-light-on-surface-variant">volume_off</span>
+                @endif
+                @if($mentionUnread > 0)
+                  <span data-mention-badge title="Anda disebut dalam {{ $mentionUnread }} pesan" class="min-w-[20px] h-5 px-1.5 rounded-full bg-light-error-container text-light-on-error-container text-label-md font-bold flex items-center justify-center">@{{ $mentionUnread > 1 ? $mentionUnread : '' }}</span>
                 @endif
                 @if($unread > 0)
                   <span data-unread-badge class="min-w-[20px] h-5 px-1.5 rounded-full bg-light-primary-container text-light-on-primary text-label-md flex items-center justify-center tabular-nums">{{ $unread }}</span>
@@ -403,7 +407,7 @@
             @endif
 
             @if($msg->body)
-              <p class="text-body-md text-pretty whitespace-pre-line break-words [overflow-wrap:anywhere]">{{ $msg->body }}</p>
+              <p class="text-body-md text-pretty whitespace-pre-line break-words [overflow-wrap:anywhere]">{!! \App\Services\MessageMentions::renderHtml($msg, $user->id) !!}</p>
             @endif
 
             <div class="flex items-center justify-end gap-1.5 mt-1">
@@ -867,6 +871,28 @@
       if (badge) badge.textContent = count > 99 ? '99+' : count;
     } else if (badge) {
       badge.remove();
+      window.floweraSetChatItemMention?.(item, 0);
+    }
+  };
+  // "@" badge: this user was tagged in unread group messages.
+  window.floweraSetChatItemMention = function (item, count) {
+    if (!item) return;
+    count = Math.max(0, Number(count) || 0);
+    item.dataset.mentionUnreadCount = count;
+    let badge = item.querySelector('[data-mention-badge]');
+    if (count > 0) {
+      if (!badge) {
+        const wrap = item.querySelector('[data-unread-wrap]');
+        if (!wrap) return;
+        badge = document.createElement('span');
+        badge.setAttribute('data-mention-badge', '');
+        badge.className = 'min-w-[20px] h-5 px-1.5 rounded-full bg-light-error-container text-light-on-error-container text-label-md font-bold flex items-center justify-center';
+        wrap.prepend(badge);
+      }
+      badge.title = `Anda disebut dalam ${count} pesan`;
+      badge.textContent = '@' + (count > 1 ? count : '');
+    } else if (badge) {
+      badge.remove();
     }
   };
 
@@ -986,6 +1012,7 @@
         const isOpenRoom = Number(c.id) === Number(window.__floweraCurrentConvId)
           && window.floweraRoomVisible();
         window.floweraSetChatItemUnread(item, isOpenRoom ? 0 : c.unread_count);
+        window.floweraSetChatItemMention(item, isOpenRoom ? 0 : (c.mention_unread_count || 0));
       });
     } catch (e) {}
   }
@@ -1043,7 +1070,7 @@
         return;
       }
       mentionPopover.innerHTML = filtered.map(m => `
-        <button type="button" onclick="insertMention('${m.name.replace(/'/g, "\\'")}')" class="w-full px-3 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high flex items-center gap-2.5 text-left cursor-pointer">
+        <button type="button" onclick="insertMention('${m.name.replace(/'/g, "\\'")}', ${m.id ?? 'null'})" class="w-full px-3 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high flex items-center gap-2.5 text-left cursor-pointer">
 ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.id, m.avatar_state)}
           <span class="min-w-0 flex-1">
             <span class="block text-body-sm font-semibold truncate">${m.name}</span>
@@ -1054,12 +1081,32 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       mentionPopover.removeAttribute('hidden');
     });
 
-    window.insertMention = function (name) {
+    // Exact picks from the popover, sent with the message so the
+    // server records mentions unambiguously (multi-word names).
+    const selectedMentions = new Map(); // user_id -> name
+    let selectedMentionAll = false;
+    window.insertMention = function (name, userId = null) {
       if (!msgInput) return;
       msgInput.value = msgInput.value.replace(/@([^\s@]*)$/, `@${name} `);
+      if (name === 'all') selectedMentionAll = true;
+      else if (userId) selectedMentions.set(Number(userId), name);
       mentionPopover?.setAttribute('hidden', '');
       msgInput.focus();
     };
+    function currentMentionSelection(body) {
+      const ids = [...selectedMentions.entries()]
+        .filter(([, name]) => body.includes('@' + name))
+        .map(([id]) => id);
+      return {
+        ids,
+        all: selectedMentionAll && /(?<![\w@])@all(?![\w])/i.test(body),
+        mentions: ids.map(id => ({ user_id: id, name: selectedMentions.get(id) })),
+      };
+    }
+    function clearMentionSelection() {
+      selectedMentions.clear();
+      selectedMentionAll = false;
+    }
 
     const convCache = new Map();
     // Messages that arrived while their room was hidden / not open.
@@ -1353,6 +1400,10 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       const formData = new FormData(msgForm);
       // Idempotency key: a retry reuses this same FormData, so the
       // server returns the original message instead of a duplicate.
+      const mentionSelection = currentIsGroup
+        ? currentMentionSelection(bodyVal) : { ids: [], all: false, mentions: [] };
+      mentionSelection.ids.forEach(id => formData.append('mentioned_user_ids[]', String(id)));
+      if (mentionSelection.all) formData.set('mention_all', '1');
       formData.set('client_message_id',
         (window.crypto?.randomUUID ? window.crypto.randomUUID() : 'web-' + Date.now() + '-' + Math.random().toString(36).slice(2)));
       const tempId = 'temp-' + Date.now();
@@ -1365,6 +1416,9 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         sender_avatar_url: @json($user->avatar_url),
         sender_avatar_state: @json($user->avatar_state),
         body: bodyVal || null,
+        mentions: mentionSelection.mentions,
+        mentioned_user_ids: mentionSelection.ids,
+        mention_all: mentionSelection.all,
         attachment_name: hasFile ? document.getElementById('attachment-input').files[0].name : null,
         time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace(':', '.'),
         status: 'sending',
@@ -1375,6 +1429,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       scrollFeedToBottom(true);
 
       msgForm.reset();
+      clearMentionSelection();
       if (msgInput) msgInput.style.height = 'auto';
       clearReply();
       document.getElementById('attachment-badge')?.setAttribute('hidden', '');
@@ -1411,6 +1466,8 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
               total_size: attachedFile.size,
               total_chunks: totalChunks,
               caption: bodyVal || null,
+              mentioned_user_ids: mentionSelection.ids,
+              mention_all: mentionSelection.all,
               upload_id: savedUploadId || null,
             }),
             signal: abortController.signal,
@@ -1598,7 +1655,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         }
       }
       if (m.body) {
-        html += `<p class="text-body-md text-pretty whitespace-pre-line">${escapeHtml(m.body)}</p>`;
+        html += `<p class="text-body-md text-pretty whitespace-pre-line">${highlightMentions(m)}</p>`;
       }
       let tickHtml = '';
       if (m.is_mine) {
@@ -1630,6 +1687,31 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         scrollToBottomBtn?.removeAttribute('hidden');
       }
       return true;
+    }
+
+    function highlightMentions(m) {
+      let html = escapeHtml(m.body || '');
+      const targets = [];
+      if (m.mention_all) targets.push({ label: 'all', me: !m.is_mine });
+      (m.mentions || []).forEach(t => targets.push({
+        label: t.name, me: Number(t.user_id) === {{ $user->id }},
+      }));
+      targets.sort((a, b) => b.label.length - a.label.length);
+      const spans = [];
+      targets.forEach(t => {
+        const pattern = new RegExp('(?<![\\w@])@' +
+          escapeHtml(t.label).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w])', 'gi');
+        html = html.replace(pattern, (match) => {
+          const cls = t.me
+            ? 'mention-tag mention-me font-semibold text-light-primary dark:text-dark-primary bg-light-primary/15 dark:bg-dark-primary/20 rounded px-0.5'
+            : 'mention-tag font-semibold text-light-primary dark:text-dark-primary';
+          const key = '\uE000' + spans.length + '\uE001';
+          spans.push([key, `<span class="${cls}">${match}</span>`]);
+          return key;
+        });
+      });
+      spans.forEach(([key, span]) => { html = html.split(key).join(span); });
+      return html;
     }
 
     function escapeHtml(str) {
@@ -1748,6 +1830,13 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
             if (cid !== currentConvId) playNotificationChime();
             const current = Number(item.dataset.unreadCount || item.querySelector('[data-unread-badge]')?.textContent || 0);
             window.floweraSetChatItemUnread(item, current + 1);
+            const preview = data.conversation_preview || {};
+            const taggedMe = preview.mention_all
+              || (preview.mentioned_user_ids || []).map(Number).includes({{ $user->id }});
+            if (taggedMe) {
+              window.floweraSetChatItemMention(item,
+                Number(item.dataset.mentionUnreadCount || 0) + 1);
+            }
           } else if (roomVisible) {
             window.floweraSetChatItemUnread(item, 0);
           }

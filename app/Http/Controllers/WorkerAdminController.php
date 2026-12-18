@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Events\AvatarStateChanged;
 use App\Events\MessageSent;
+use App\Services\MessageMentions;
 use App\Services\MessageReceipts;
 use App\Models\ActivityLog;
 use App\Models\Conversation;
@@ -1001,7 +1002,7 @@ class WorkerAdminController extends Controller
 
         $messages = $conversation->messages()
             ->where('id', '>', $afterId)
-            ->with('sender:id,name,avatar_path')
+            ->with(['sender:id,name,avatar_path', 'mentionedUsers'])
             ->orderBy('id')
             ->limit($limit + 1)
             ->get()
@@ -1043,6 +1044,9 @@ class WorkerAdminController extends Controller
             'reply_to_id' => ['nullable', 'integer',
                 Rule::exists('messages', 'id')->where('conversation_id', $conversation->id)],
             'client_message_id' => ['nullable', 'string', 'max:128'],
+            'mentioned_user_ids' => ['nullable', 'array', 'max:100'],
+            'mentioned_user_ids.*' => ['integer'],
+            'mention_all' => ['nullable', 'boolean'],
         ]);
 
         $existing = Message::existingForClientId($user->id, $data['client_message_id'] ?? null);
@@ -1076,6 +1080,12 @@ class WorkerAdminController extends Controller
             ->where('user_id', '!=', $user->id)
             ->increment('unread_count');
 
+        MessageMentions::record(
+            $message,
+            $conversation,
+            $data['mentioned_user_ids'] ?? null,
+            isset($data['mention_all']) ? (bool) $data['mention_all'] : null,
+        );
         MessageReceipts::markDeliveredIfRecipientOnline($conversation, $message);
         $message->load(['sender', 'replyTo.sender']);
         $formatted = [
@@ -1096,6 +1106,7 @@ class WorkerAdminController extends Controller
             ] : null,
             'time' => $message->created_at->format('H.i'),
             ...MessageReceipts::payload($message),
+            ...MessageMentions::payload($message, $user->id),
             'is_starred' => false,
         ];
 
@@ -1392,6 +1403,7 @@ class WorkerAdminController extends Controller
             'attachment_size' => $m->attachment_size,
             'deleted_for_everyone_at' => $m->deleted_for_everyone_at?->toIso8601String(),
             ...MessageReceipts::payload($m),
+            ...MessageMentions::payload($m),
             'created_at' => $m->created_at?->toIso8601String(),
         ];
     }
@@ -1502,6 +1514,7 @@ class WorkerAdminController extends Controller
             . "- Poll {$receiverUrl}?after=N every 5 seconds, save the last seq, filter by your task conversation_ids, ignore your own sender_id ({$worker->flowera_user_id}), wake up only on matching events, then read & reply via API without a browser.\n"
             . "- Any new private chat appearing in GET /api/worker/conversations is automatically a task and must be handled the same way.\n\n"
             . "COMMUNICATION RULES:\n"
+            . "- Group mentions are real data: every message payload and receiver event carries mentions ([{user_id, name}]), mentioned_user_ids, and mention_all. In a group, reply when you are tagged, when mention_all is true, or when Pak Riza writes without tagging another worker only; do NOT reply when only another worker is tagged. To tag someone, write @Their Full Name or @all in the body, or send mentioned_user_ids / mention_all with the message.\n"
             . "- Always reply to Pak Riza (including greetings and @all), unless Pak Riza specifically tags another worker only.\n"
             . "- Only reply to other AI workers when there is a clear task, question, or request. Do not reply to greetings or thank-you messages.\n"
             . "- Never reply to your own messages. Max 6 consecutive replies per topic, then stop and report to Pak Riza.\n"

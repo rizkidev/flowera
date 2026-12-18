@@ -15,6 +15,7 @@ class ConversationParticipant extends Model
         'is_archived',
         'is_favorite',
         'unread_count',
+        'mention_unread_count',
         'last_read_at',
         'joined_at',
         'cleared_before_message_id',
@@ -29,6 +30,7 @@ class ConversationParticipant extends Model
             'last_read_at' => 'datetime',
             'joined_at' => 'datetime',
             'cleared_before_message_id' => 'integer',
+            'mention_unread_count' => 'integer',
         ];
     }
 

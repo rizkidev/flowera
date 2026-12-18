@@ -7,6 +7,7 @@ use App\Models\Message;
 use App\Models\MuseWorker;
 use App\Models\TokenUsage;
 use App\Models\User;
+use App\Services\MessageMentions;
 use App\Services\MessageReceipts;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -61,6 +62,7 @@ class BootstrapController extends Controller
                 'last_sender_id' => $lastMsg?->sender_id,
                 'last_receipt_state' => $lastMsg ? MessageReceipts::state($lastMsg) : null,
                 'unread_count' => (int) $conv->pivot->unread_count,
+                'mention_unread_count' => (int) ($conv->pivot->mention_unread_count ?? 0),
                 'is_muted' => (bool) $conv->pivot->is_muted,
                 'is_favorite' => (bool) $conv->pivot->is_favorite,
                 'is_archived' => (bool) $conv->pivot->is_archived,
@@ -71,7 +73,7 @@ class BootstrapController extends Controller
         $latestMessages = [];
         if ($latestConv) {
             $latestMessages = $latestConv->messages()
-                ->with(['sender', 'replyTo.sender'])
+                ->with(['sender', 'replyTo.sender', 'mentionedUsers'])
                 ->reorder('id', 'desc')
                 ->take(50)
                 ->get()
@@ -91,6 +93,7 @@ class BootstrapController extends Controller
                     'attachment_type' => $m->attachment_type,
                     'time' => $m->created_at->format('H.i'),
                     ...MessageReceipts::payload($m),
+                    ...MessageMentions::payload($m, $user->id),
                 ])->values();
         }
 

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Events\MessageSent;
 use App\Events\MessagesRead;
 use App\Events\UserTyping;
+use App\Services\MessageMentions;
 use App\Services\MessageReceipts;
 use App\Models\Conversation;
 use App\Models\ConversationParticipant;
@@ -99,6 +100,7 @@ class ChatController extends Controller
                 foreach ($filteredConversations as $listedConv) {
                     if ($listedConv->id === $activeConversation->id) {
                         $listedConv->pivot->unread_count = 0;
+                        $listedConv->pivot->mention_unread_count = 0;
                     }
                 }
                 $totalUnreadCount = (int) \App\Models\ConversationParticipant::where('user_id', $user->id)->sum('unread_count');
@@ -106,7 +108,7 @@ class ChatController extends Controller
 
             $msgQuery = $activeConversation->messages()
                 ->where('id', '>', $this->clearedBeforeId($activeParticipant))
-                ->with(['sender', 'replyTo.sender', 'starredBy']);
+                ->with(['sender', 'replyTo.sender', 'starredBy', 'mentionedUsers']);
             $chatSearch = trim((string) $request->query('chat_search', ''));
             if ($chatSearch !== '') {
                 $msgQuery->where('body', 'like', '%' . $chatSearch . '%');
@@ -179,7 +181,7 @@ class ChatController extends Controller
 
         $messages = $conversation->messages()
             ->where('id', '>', $this->clearedBeforeId($participant))
-            ->with(['sender', 'replyTo.sender', 'starredBy'])
+            ->with(['sender', 'replyTo.sender', 'starredBy', 'mentionedUsers'])
             ->reorder('id', 'desc')
             ->take(40)
             ->get()
@@ -323,6 +325,9 @@ class ChatController extends Controller
                     ->where('conversation_id', $conversation->id)],
             'attachment' => ['nullable', 'file', 'max:10240'],
             'client_message_id' => ['nullable', 'string', 'max:128'],
+            'mentioned_user_ids' => ['nullable', 'array', 'max:100'],
+            'mentioned_user_ids.*' => ['integer'],
+            'mention_all' => ['nullable', 'boolean'],
         ]);
 
         // Idempotent retry: same sender + client_message_id returns the
@@ -385,6 +390,12 @@ class ChatController extends Controller
             ->where('user_id', '!=', $user->id)
             ->increment('unread_count');
 
+        MessageMentions::record(
+            $message,
+            $conversation,
+            $data['mentioned_user_ids'] ?? null,
+            isset($data['mention_all']) ? (bool) $data['mention_all'] : null,
+        );
         MessageReceipts::markDeliveredIfRecipientOnline($conversation, $message);
         $message->load(['sender', 'replyTo.sender']);
         $formatted = $this->formatMessage($message, $user->id);
@@ -424,7 +435,7 @@ class ChatController extends Controller
         $messages = $conversation->messages()
             ->where('id', '>', $this->clearedBeforeId($participant))
             ->where('id', '<', $beforeId)
-            ->with(['sender', 'replyTo.sender', 'starredBy'])
+            ->with(['sender', 'replyTo.sender', 'starredBy', 'mentionedUsers'])
             ->reorder('id', 'desc')
             ->take($limit)
             ->get()
@@ -512,7 +523,7 @@ class ChatController extends Controller
         $pollLimit = min(100, max(1, (int) $request->query('limit', 100)));
         $newMessages = $conversation->messages()
             ->where('id', '>', max($afterId, $this->clearedBeforeId($participant)))
-            ->with(['sender', 'replyTo.sender', 'starredBy'])
+            ->with(['sender', 'replyTo.sender', 'starredBy', 'mentionedUsers'])
             ->orderBy('id')
             ->take($pollLimit + 1)
             ->get();
@@ -613,6 +624,7 @@ class ChatController extends Controller
                     'last_sender_id' => $lastMsg?->sender_id,
                     'last_receipt_state' => $lastMsg ? MessageReceipts::state($lastMsg) : null,
                     'unread_count' => (int) $conv->pivot->unread_count,
+                    'mention_unread_count' => (int) ($conv->pivot->mention_unread_count ?? 0),
                 ];
             }),
         ]);
@@ -663,6 +675,7 @@ class ChatController extends Controller
         $participant->update([
             'cleared_before_message_id' => (int) ($conversation->messages()->max('id') ?? 0),
             'unread_count' => 0,
+            'mention_unread_count' => 0,
         ]);
 
         return redirect()->route('chat.show', $conversation)->with('status', 'Riwayat pesan dibersihkan untuk Anda saja.');
@@ -728,6 +741,7 @@ class ChatController extends Controller
             ] : null,
             'time' => $m->created_at->format('H.i'),
             ...MessageReceipts::payload($m),
+            ...MessageMentions::payload($m, $currentUserId),
             'is_starred' => $m->starredBy->contains('id', $currentUserId),
         ];
     }

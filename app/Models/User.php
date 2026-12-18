@@ -164,7 +164,7 @@ class User extends Authenticatable
     public function conversations(): BelongsToMany
     {
         return $this->belongsToMany(Conversation::class, 'conversation_participants')
-            ->withPivot(['role', 'is_muted', 'is_archived', 'is_favorite', 'unread_count', 'last_read_at', 'joined_at'])
+            ->withPivot(['role', 'is_muted', 'is_archived', 'is_favorite', 'unread_count', 'mention_unread_count', 'last_read_at', 'joined_at'])
             ->withTimestamps();
     }
 

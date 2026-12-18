@@ -505,6 +505,7 @@
             const isOpenRoom = Number(c.id) === Number(window.__floweraCurrentConvId)
               && window.floweraRoomVisible?.();
             window.floweraSetChatItemUnread(item, isOpenRoom ? 0 : (c.unread_count || 0));
+            window.floweraSetChatItemMention?.(item, isOpenRoom ? 0 : (c.mention_unread_count || 0));
           }
           const av = item.querySelector('[data-avatar]');
           if (av && c.avatar_url) {
