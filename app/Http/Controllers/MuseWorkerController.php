@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Events\AvatarStateChanged;
 use App\Events\MessageSent;
+use App\Events\UserTyping;
+use App\Services\MessageReceipts;
 use App\Models\ActivityLog;
 use App\Models\Conversation;
 use App\Models\Message;
@@ -582,6 +584,7 @@ class MuseWorkerController extends Controller
                 'attachment_url' => $m->attachment_path ? asset('storage/' . $m->attachment_path) : null,
                 'attachment_name' => $m->attachment_name,
                 'created_at' => $m->created_at?->toIso8601String(),
+                ...MessageReceipts::payload($m),
                 'is_mine' => (int) $m->sender_id === (int) $worker->flowera_user_id,
             ]);
 
@@ -662,6 +665,7 @@ class MuseWorkerController extends Controller
             ->where('user_id', '!=', $worker->flowera_user_id)
             ->increment('unread_count');
 
+        MessageReceipts::markDeliveredIfRecipientOnline($conversation, $message);
         $message->load(['sender', 'replyTo.sender']);
 
         $formatted = [
@@ -681,7 +685,7 @@ class MuseWorkerController extends Controller
                 'body' => $message->replyTo->body ?? ($message->replyTo->attachment_name ?? 'Lampiran'),
             ] : null,
             'time' => $message->created_at->format('H.i'),
-            'is_read' => false,
+            ...MessageReceipts::payload($message),
             'is_starred' => false,
         ];
 
@@ -703,6 +707,54 @@ class MuseWorkerController extends Controller
             'ok' => true,
             'id' => $message->id,
         ], 201);
+    }
+
+    /**
+     * Typing indicator for an AI worker: Anto calls typing=true
+     * before composing a reply and typing=false after sending, so
+     * Pak Riza sees "sedang mengetik..." in header + chat list.
+     */
+    public function typing(Request $request): JsonResponse
+    {
+        $worker = $this->authenticateWorker($request);
+        if (! $worker) {
+            return response()->json(['ok' => false, 'message' => 'Token pekerja tidak valid.'], 401);
+        }
+
+        $data = $request->validate([
+            'conversation_id' => ['required', 'integer'],
+            'typing' => ['required', 'boolean'],
+        ]);
+
+        $conversation = Conversation::find($data['conversation_id']);
+        if (! $conversation || ! $this->workerParticipant($worker, $conversation)) {
+            return response()->json(['ok' => false, 'message' => 'Pekerja bukan peserta percakapan ini.'], 403);
+        }
+
+        $user = User::find($worker->flowera_user_id);
+        $recipientIds = $conversation->participants()
+            ->where('users.id', '!=', $worker->flowera_user_id)
+            ->pluck('users.id')->map(fn ($id) => (int) $id)->all();
+
+        try {
+            broadcast(new UserTyping(
+                $conversation->id,
+                (int) $worker->flowera_user_id,
+                $user?->name ?? $worker->name,
+                (bool) $data['typing'],
+                $recipientIds,
+            ));
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
+        $worker->update(['last_seen_at' => now()]);
+
+        return response()->json([
+            'ok' => true,
+            'conversation_id' => $conversation->id,
+            'typing' => (bool) $data['typing'],
+        ]);
     }
 
     /**

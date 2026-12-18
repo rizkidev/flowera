@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Events\MessageSent;
 use App\Events\MessagesRead;
+use App\Events\UserTyping;
+use App\Services\MessageReceipts;
 use App\Models\Conversation;
 use App\Models\ConversationParticipant;
 use App\Models\Message;
@@ -92,20 +94,7 @@ class ChatController extends Controller
             // first conversation is merely previewed in the desktop
             // pane / hidden on mobile, so its unread badge must stay.
             if ($conversation !== null && $activeParticipant && $activeParticipant->unread_count > 0) {
-                $activeParticipant->update([
-                    'unread_count' => 0,
-                    'last_read_at' => now(),
-                ]);
-                $updated = $activeConversation->messages()
-                    ->where('sender_id', '!=', $user->id)
-                    ->whereNull('read_at')
-                    ->update(['read_at' => now()]);
-                if ($updated > 0) {
-                    try {
-                        broadcast(new MessagesRead($activeConversation->id, $user->id, now()->toIso8601String()))->toOthers();
-                    } catch (\Throwable $e) {
-                    }
-                }
+                MessageReceipts::markRead($activeConversation, $user);
                 // Keep the already-loaded list item + nav total in sync.
                 foreach ($filteredConversations as $listedConv) {
                     if ($listedConv->id === $activeConversation->id) {
@@ -129,6 +118,14 @@ class ChatController extends Controller
                 if ($other) {
                     $isBlocked = $user->hasBlocked($other->id) || $other->hasBlocked($user->id);
                 }
+            }
+        }
+
+        // Loading the chat list proves this device received the
+        // previews: senders get two grey ticks, badges stay.
+        foreach ($filteredConversations as $listedConv) {
+            if ((int) $listedConv->pivot->unread_count > 0) {
+                MessageReceipts::acknowledgeDelivered($listedConv, $user);
             }
         }
 
@@ -172,21 +169,12 @@ class ChatController extends Controller
 
         // Prefetch (hover/touch) passes ?peek=1 and must not clear the
         // unread badge before the user actually opens the chat.
-        if (! $request->boolean('peek') && $participant->unread_count > 0) {
-            $participant->update([
-                'unread_count' => 0,
-                'last_read_at' => now(),
-            ]);
-            $updated = $conversation->messages()
-                ->where('sender_id', '!=', $user->id)
-                ->whereNull('read_at')
-                ->update(['read_at' => now()]);
-            if ($updated > 0) {
-                try {
-                    broadcast(new MessagesRead($conversation->id, $user->id, now()->toIso8601String()))->toOthers();
-                } catch (\Throwable $e) {
-                }
-            }
+        if ($request->boolean('peek')) {
+            // Prefetch still proves the device received the messages:
+            // two grey ticks for the sender, badge stays for receiver.
+            MessageReceipts::acknowledgeDelivered($conversation, $user);
+        } elseif ($participant->unread_count > 0) {
+            MessageReceipts::markRead($conversation, $user);
         }
 
         $messages = $conversation->messages()
@@ -397,6 +385,7 @@ class ChatController extends Controller
             ->where('user_id', '!=', $user->id)
             ->increment('unread_count');
 
+        MessageReceipts::markDeliveredIfRecipientOnline($conversation, $message);
         $message->load(['sender', 'replyTo.sender']);
         $formatted = $this->formatMessage($message, $user->id);
 
@@ -454,21 +443,59 @@ class ChatController extends Controller
         $participant = $conversation->participantRecords()->where('user_id', $user->id)->first();
         abort_unless($participant !== null, 403);
 
-        $participant->update([
-            'unread_count' => 0,
-            'last_read_at' => now(),
+        MessageReceipts::markRead($conversation, $user);
+
+        return response()->json(['ok' => true]);
+    }
+
+    /**
+     * Recipient device acknowledgement: the frontend calls this when
+     * a message.sent event, poll, or list load reaches the device, so
+     * the sender's ticks become two grey ticks (delivered).
+     */
+    public function markDelivered(Request $request, Conversation $conversation): JsonResponse
+    {
+        $user = $request->user();
+        $participant = $conversation->participantRecords()->where('user_id', $user->id)->first();
+        abort_unless($participant !== null, 403);
+
+        $data = $request->validate([
+            'last_message_id' => ['nullable', 'integer', 'min:1'],
         ]);
 
-        $updated = $conversation->messages()
-            ->where('sender_id', '!=', $user->id)
-            ->whereNull('read_at')
-            ->update(['read_at' => now()]);
+        $updated = MessageReceipts::acknowledgeDelivered(
+            $conversation,
+            $user,
+            isset($data['last_message_id']) ? (int) $data['last_message_id'] : null,
+        );
 
-        if ($updated > 0) {
-            try {
-                broadcast(new MessagesRead($conversation->id, $user->id, now()->toIso8601String()))->toOthers();
-            } catch (\Throwable $e) {
-            }
+        return response()->json(['ok' => true, 'delivered' => $updated]);
+    }
+
+    /** Typing indicator from the web composer (server broadcast). */
+    public function typing(Request $request, Conversation $conversation): JsonResponse
+    {
+        $user = $request->user();
+        $participant = $conversation->participantRecords()->where('user_id', $user->id)->first();
+        abort_unless($participant !== null, 403);
+
+        $data = $request->validate([
+            'typing' => ['required', 'boolean'],
+        ]);
+
+        $recipientIds = $conversation->participants()
+            ->where('users.id', '!=', $user->id)
+            ->pluck('users.id')->map(fn ($id) => (int) $id)->all();
+
+        try {
+            broadcast(new UserTyping(
+                $conversation->id,
+                $user->id,
+                $user->name,
+                (bool) $data['typing'],
+                $recipientIds,
+            ))->toOthers();
+        } catch (\Throwable $e) {
         }
 
         return response()->json(['ok' => true]);
@@ -495,8 +522,16 @@ class ChatController extends Controller
         // The room poll also runs while the user sits on the chat list
         // (room hidden on mobile / tab in background); only a poll that
         // explicitly reports the room visible may clear unread.
-        if ($request->boolean('visible') && $newMessages->where('sender_id', '!=', $user->id)->isNotEmpty()) {
-            $participant->update(['unread_count' => 0, 'last_read_at' => now()]);
+        if ($newMessages->where('sender_id', '!=', $user->id)->isNotEmpty()) {
+            if ($request->boolean('visible')) {
+                MessageReceipts::markRead($conversation, $user);
+            } else {
+                MessageReceipts::acknowledgeDelivered(
+                    $conversation,
+                    $user,
+                    (int) $newMessages->max('id'),
+                );
+            }
         }
 
         // Latest unread message from OTHER conversations for popup toast
@@ -544,6 +579,12 @@ class ChatController extends Controller
             ->filter(fn (Conversation $c) => ! $c->pivot->is_archived)
             ->values();
 
+        foreach ($conversations as $conv) {
+            if ((int) $conv->pivot->unread_count > 0) {
+                MessageReceipts::acknowledgeDelivered($conv, $user);
+            }
+        }
+
         return response()->json([
             'conversations' => $conversations->map(function (Conversation $conv) use ($user) {
                 $lastMsg = $conv->latestMessage;
@@ -568,6 +609,9 @@ class ChatController extends Controller
                     'avatar_animations' => $conv->displayAvatarAnimationsFor($user->id),
                     'last_time' => $lastTime,
                     'preview' => $preview,
+                    'last_message_id' => $lastMsg?->id,
+                    'last_sender_id' => $lastMsg?->sender_id,
+                    'last_receipt_state' => $lastMsg ? MessageReceipts::state($lastMsg) : null,
                     'unread_count' => (int) $conv->pivot->unread_count,
                 ];
             }),
@@ -683,7 +727,7 @@ class ChatController extends Controller
                 'body' => $m->replyTo->body ?? ($m->replyTo->attachment_name ?? 'Lampiran'),
             ] : null,
             'time' => $m->created_at->format('H.i'),
-            'is_read' => $m->read_at !== null,
+            ...MessageReceipts::payload($m),
             'is_starred' => $m->starredBy->contains('id', $currentUserId),
         ];
     }

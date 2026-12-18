@@ -490,7 +490,11 @@
           const item = document.querySelector(`.chat-list-item[data-conv-id="${c.id}"]`);
           if (!item) return;
           const preview = item.querySelector('[data-last-preview]');
-          if (preview && c.preview) preview.textContent = c.preview;
+          if (preview && c.preview && !preview.classList.contains('italic')) preview.textContent = c.preview;
+          if (c.last_message_id) item.dataset.lastMessageId = c.last_message_id;
+          if (c.last_sender_id) item.dataset.lastSenderId = c.last_sender_id;
+          window.floweraSetListTick?.(item, c.last_receipt_state || 'sent',
+            Number(c.last_sender_id) === Number(data.user?.id));
           const time = item.querySelector('[data-last-time]');
           if (time && c.last_time) time.textContent = c.last_time;
           // Apply unread badge/bold from the snapshot, but never let a

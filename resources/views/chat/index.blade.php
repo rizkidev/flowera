@@ -141,6 +141,7 @@
         @endphp
         <a href="{{ route('chat.show', $conv) }}"
            data-conv-id="{{ $conv->id }}" data-unread-count="{{ $unread }}"
+           data-last-message-id="{{ $lastMsg?->id }}" data-last-sender-id="{{ $lastMsg?->sender_id }}"
            onclick="return openConversation(event, {{ $conv->id }}, '{{ route('chat.show', $conv) }}')"
            class="chat-list-item w-full px-gutter-lg py-gutter-md flex items-center gap-gutter-md text-left transition-colors {{ $isActive ? 'bg-light-surface-container-low dark:bg-dark-surface-container' : 'hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/40' }}">
           <div class="relative shrink-0">
@@ -157,7 +158,10 @@
             <div class="flex items-center justify-between gap-gutter-sm mt-0.5">
               <p data-last-preview-wrap class="text-body-md {{ $unread > 0 ? 'text-light-on-surface dark:text-dark-on-surface font-semibold' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant' }} truncate flex items-center gap-1">
                 @if($lastMsg && $lastMsg->sender_id === $user->id)
-                  <span class="material-symbols-outlined text-[16px] {{ $lastMsg->read_at ? 'text-light-primary' : 'text-light-on-surface-variant' }} shrink-0">done_all</span>
+                  @php $tickState = $lastMsg->read_at ? 'read' : (($lastMsg->delivered_at ?? null) ? 'delivered' : 'sent'); @endphp
+                  <span data-list-tick data-receipt-state="{{ $tickState }}" class="material-symbols-outlined text-[16px] {{ $tickState === 'read' ? 'text-[#53BDEB]' : 'text-light-on-surface-variant' }} shrink-0" title="{{ $tickState === 'read' ? 'Dibaca' : ($tickState === 'delivered' ? 'Sampai ke perangkat' : 'Terkirim') }}">{{ $tickState === 'sent' ? 'done' : 'done_all' }}</span>
+                @else
+                  <span data-list-tick hidden class="material-symbols-outlined text-[16px] text-light-on-surface-variant shrink-0">done</span>
                 @endif
                 <span data-last-preview class="truncate">
                   @if($lastMsg)
@@ -415,15 +419,10 @@
               @if($isMine)
                 @php
                   $isRead = $msg->read_at && $settings->read_receipts;
-                  $isDelivered = $activeConversation->isGroup() || ($otherUser?->is_online ?? false);
+                  $isDelivered = ($msg->delivered_at ?? null) || $msg->read_at;
+                  $tickState = $isRead ? 'read' : ($isDelivered ? 'delivered' : 'sent');
                 @endphp
-                @if($isRead)
-                  <span class="material-symbols-outlined text-[16px] text-[#7DD3FC]" title="Dibaca">done_all</span>
-                @elseif($isDelivered)
-                  <span class="material-symbols-outlined text-[16px] text-light-on-primary-container/75" title="Terkirim ke perangkat">done_all</span>
-                @else
-                  <span class="material-symbols-outlined text-[16px] text-light-on-primary-container/75" title="Terkirim">done</span>
-                @endif
+                <span data-msg-status data-receipt-state="{{ $tickState }}" class="material-symbols-outlined text-[16px] {{ $isRead ? 'text-[#7DD3FC]' : 'text-light-on-primary-container/75' }}" title="{{ $isRead ? 'Dibaca' : ($isDelivered ? 'Sampai ke perangkat' : 'Terkirim') }}">{{ $tickState === 'sent' ? 'done' : 'done_all' }}</span>
               @endif
             </div>
           </div>
@@ -871,6 +870,94 @@
     }
   };
 
+  // --- Receipt ticks (sent / delivered / read) + typing ---
+  const floweraReceiptRank = { sent: 0, delivered: 1, read: 2 };
+  window.floweraSetListTick = function (item, state, senderIsMine) {
+    if (!item) return;
+    let tick = item.querySelector('[data-list-tick]');
+    if (!tick) {
+      const wrap = item.querySelector('[data-last-preview-wrap]');
+      if (!wrap) return;
+      tick = document.createElement('span');
+      tick.setAttribute('data-list-tick', '');
+      tick.className = 'material-symbols-outlined text-[16px] shrink-0';
+      wrap.prepend(tick);
+    }
+    if (!senderIsMine) { tick.setAttribute('hidden', ''); return; }
+    const current = tick.dataset.receiptState || 'sent';
+    if ((floweraReceiptRank[state] ?? 0) < (floweraReceiptRank[current] ?? 0)
+        && Number(item.dataset.lastMessageId || 0) > 0 && tick.dataset.forMessageId === item.dataset.lastMessageId) return;
+    tick.removeAttribute('hidden');
+    tick.dataset.receiptState = state;
+    tick.dataset.forMessageId = item.dataset.lastMessageId || '';
+    tick.textContent = state === 'sent' ? 'done' : 'done_all';
+    tick.title = state === 'read' ? 'Dibaca' : (state === 'delivered' ? 'Sampai ke perangkat' : 'Terkirim');
+    tick.classList.toggle('text-[#53BDEB]', state === 'read');
+    tick.classList.toggle('text-light-on-surface-variant', state !== 'read');
+  };
+  window.floweraApplyReceipt = function (conversationId, state, lastMessageId) {
+    const item = document.querySelector(`.chat-list-item[data-conv-id="${conversationId}"]`);
+    if (item && Number(item.dataset.lastSenderId) === {{ $user->id }}) {
+      if (!lastMessageId || Number(item.dataset.lastMessageId || 0) <= Number(lastMessageId)) {
+        window.floweraSetListTick(item, state, true);
+      }
+    }
+    if (Number(conversationId) === Number(window.__floweraCurrentConvId)) {
+      document.querySelectorAll('#message-feed [data-message-id]').forEach((el) => {
+        const mid = Number(el.dataset.messageId);
+        if (!mid || (lastMessageId && mid > Number(lastMessageId))) return;
+        const tick = el.querySelector('[data-msg-status]');
+        if (!tick) return;
+        const current = tick.dataset.receiptState || 'sent';
+        if ((floweraReceiptRank[state] ?? 0) <= (floweraReceiptRank[current] ?? 0)) return;
+        tick.dataset.receiptState = state;
+        tick.textContent = state === 'sent' ? 'done' : 'done_all';
+        tick.title = state === 'read' ? 'Dibaca' : 'Sampai ke perangkat';
+        tick.classList.toggle('text-[#7DD3FC]', state === 'read');
+        tick.classList.toggle('text-light-on-primary-container/75', state !== 'read');
+      });
+    }
+  };
+  const floweraTypingState = new Map();
+  window.floweraApplyTyping = function (data) {
+    if (!data || Number(data.user_id) === {{ $user->id }}) return;
+    const cid = Number(data.conversation_id);
+    const item = document.querySelector(`.chat-list-item[data-conv-id="${cid}"]`);
+    const prevEl = item?.querySelector('[data-last-preview]');
+    const sub = document.getElementById('chat-header-subtitle');
+    const isCurrent = cid === Number(window.__floweraCurrentConvId);
+    const existing = floweraTypingState.get(cid);
+    if (existing?.timer) clearTimeout(existing.timer);
+    if (!data.typing) {
+      floweraTypingState.delete(cid);
+      if (prevEl && existing) {
+        prevEl.textContent = existing.previewText ?? prevEl.textContent;
+        prevEl.classList.remove('text-light-primary', 'italic', 'font-semibold');
+      }
+      if (sub && isCurrent && existing?.subtitleText !== undefined) sub.textContent = existing.subtitleText;
+      return;
+    }
+    const state = existing || {
+      previewText: prevEl ? prevEl.textContent : '',
+      subtitleText: sub && isCurrent ? sub.textContent : undefined,
+    };
+    if (prevEl) {
+      if (!existing) state.previewText = prevEl.textContent;
+      prevEl.textContent = 'sedang mengetik...';
+      prevEl.classList.add('text-light-primary', 'italic', 'font-semibold');
+    }
+    if (sub && isCurrent) {
+      if (!existing || state.subtitleText === undefined) state.subtitleText = sub.textContent;
+      sub.textContent = 'sedang mengetik...';
+    }
+    state.timer = setTimeout(() => window.floweraApplyTyping({ ...data, typing: false }), 4000);
+    floweraTypingState.set(cid, state);
+  };
+  window.floweraClearTyping = function (conversationId) {
+    const state = floweraTypingState.get(Number(conversationId));
+    if (state) window.floweraApplyTyping({ conversation_id: conversationId, user_id: -1, typing: false });
+  };
+
   // Real-time Chat List Sync (handles mobile back/bfcache + live updates)
   async function refreshChatList() {
     try {
@@ -883,7 +970,11 @@
         const timeEl = item.querySelector('[data-last-time]');
         const prevEl = item.querySelector('[data-last-preview]');
         if (timeEl) timeEl.textContent = c.last_time;
-        if (prevEl) prevEl.textContent = c.preview;
+        if (prevEl && !prevEl.classList.contains('italic')) prevEl.textContent = c.preview;
+        item.dataset.lastMessageId = c.last_message_id || '';
+        item.dataset.lastSenderId = c.last_sender_id || '';
+        window.floweraSetListTick(item, c.last_receipt_state || 'sent',
+          Number(c.last_sender_id) === {{ $user->id }});
         if (c.avatar_user_id && c.avatar_url) {
           window.floweraApplyAvatarState?.({
             user_id: c.avatar_user_id,
@@ -1015,7 +1106,8 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         currentIsGroup ? 'bg-light-primary-container text-light-on-primary' : 'bg-light-secondary-container text-light-on-secondary-container',
         data.avatar_user_id, data.avatar_state);
       document.getElementById('chat-header-name').textContent = data.name;
-      document.getElementById('chat-header-subtitle').textContent = data.subtitle;
+      document.getElementById('chat-header-subtitle').textContent =
+        floweraTypingState.has(currentConvId) ? 'sedang mengetik...' : data.subtitle;
       document.getElementById('chat-info-btn').href = data.header_link;
       document.getElementById('chat-info-label').textContent = currentIsGroup ? 'Info Grup' : 'Info Kontak';
       document.getElementById('chat-menu-info-link').href = data.header_link;
@@ -1318,6 +1410,19 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
             tempEl.remove();
             appendMessage(data.message);
             lastMsgId = Math.max(lastMsgId, data.message.id);
+            const item = document.querySelector(`.chat-list-item[data-conv-id="${currentConvId}"]`);
+            if (item) {
+              const prevEl = item.querySelector('[data-last-preview]');
+              if (prevEl) prevEl.textContent = data.message.body || ('📎 ' + (data.message.attachment_name || 'Lampiran'));
+              const timeEl = item.querySelector('[data-last-time]');
+              if (timeEl) timeEl.textContent = data.message.time;
+              item.dataset.lastMessageId = data.message.id;
+              item.dataset.lastSenderId = {{ $user->id }};
+              const tick = item.querySelector('[data-list-tick]');
+              if (tick) delete tick.dataset.receiptState;
+              window.floweraSetListTick(item, data.message.receipt_state || 'sent', true);
+              item.parentElement?.prepend(item);
+            }
           }
         } catch (err) {
           const statusEl = tempEl.querySelector('[data-msg-status]');
@@ -1430,12 +1535,12 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       if (m.is_mine) {
         if (m.status === 'sending') {
           tickHtml = '<span data-msg-status class="material-symbols-outlined text-[15px] opacity-75" title="Mengirim">schedule</span>';
-        } else if (m.is_read) {
-          tickHtml = '<span data-msg-status class="material-symbols-outlined text-[16px] text-[#7DD3FC]" title="Dibaca">done_all</span>';
-        } else if (currentIsGroup) {
-          tickHtml = '<span data-msg-status class="material-symbols-outlined text-[16px] text-light-on-primary-container/75" title="Terkirim">done_all</span>';
         } else {
-          tickHtml = '<span data-msg-status class="material-symbols-outlined text-[16px] text-light-on-primary-container/75" title="Terkirim">done</span>';
+          const state = m.receipt_state || (m.is_read ? 'read' : (m.is_delivered ? 'delivered' : 'sent'));
+          const icon = state === 'sent' ? 'done' : 'done_all';
+          const cls = state === 'read' ? 'text-[#7DD3FC]' : 'text-light-on-primary-container/75';
+          const title = state === 'read' ? 'Dibaca' : (state === 'delivered' ? 'Sampai ke perangkat' : 'Terkirim');
+          tickHtml = `<span data-msg-status data-receipt-state="${state}" class="material-symbols-outlined text-[16px] ${cls}" title="${title}">${icon}</span>`;
         }
       }
       html += `<div class="flex items-center justify-end gap-1.5 mt-1"><span class="text-body-sm tabular-nums">${m.time}</span>${tickHtml}</div>`;
@@ -1524,9 +1629,27 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       userChannel.bind('avatar.state', (data) => {
         window.floweraApplyAvatarState?.(data);
       });
+      userChannel.bind('messages.delivered', (data) => {
+        window.floweraApplyReceipt(data.conversation_id, 'delivered', data.last_message_id);
+      });
+      userChannel.bind('messages.read', (data) => {
+        window.floweraApplyReceipt(data.conversation_id, 'read', data.last_message_id || null);
+      });
+      userChannel.bind('user.typing', (data) => {
+        window.floweraApplyTyping(data);
+      });
       userChannel.bind('message.sent', (data) => {
         const cid = data.conversation_id;
         const incoming = data.message && data.message.sender_id !== {{ $user->id }};
+        if (incoming) {
+          window.floweraClearTyping(cid);
+          // Device received it: acknowledge so sender sees two ticks.
+          fetch(`/chat/${cid}/delivered`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+            body: JSON.stringify({ last_message_id: data.message.id }),
+          }).catch(() => {});
+        }
         // The room only counts as read when it is actually visible.
         // On the mobile list page currentConvId still points at the
         // previewed conversation, but the user has not opened it.
@@ -1547,7 +1670,16 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
           const timeEl = item.querySelector('[data-last-time]');
           const prevEl = item.querySelector('[data-last-preview]');
           if (timeEl) timeEl.textContent = data.conversation_preview.last_time;
-          if (prevEl) prevEl.textContent = data.conversation_preview.preview;
+          if (prevEl) {
+            prevEl.textContent = data.conversation_preview.preview;
+            prevEl.classList.remove('text-light-primary', 'italic', 'font-semibold');
+          }
+          item.dataset.lastMessageId = data.conversation_preview.message_id || data.message?.id || '';
+          item.dataset.lastSenderId = data.conversation_preview.sender_id || '';
+          const tick = item.querySelector('[data-list-tick]');
+          if (tick) delete tick.dataset.receiptState;
+          window.floweraSetListTick(item, data.conversation_preview.receipt_state || 'sent',
+            Number(data.conversation_preview.sender_id) === {{ $user->id }});
           item.parentElement?.prepend(item);
 
           if (!roomVisible && data.conversation_preview.sender_id !== {{ $user->id }}) {
@@ -1568,38 +1700,42 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         // messages arrive once via the per-user channel above.
         activeConvChannel = pusher.subscribe(`private-conversation.${convId}`);
         activeConvChannel.bind('messages.read', (data) => {
-          if (data.conversation_id !== currentConvId) return;
-          feed.querySelectorAll('[data-msg-status]').forEach((el) => {
-            el.textContent = 'done_all';
-            el.classList.remove('text-light-on-primary-container/75');
-            el.classList.add('text-[#7DD3FC]');
-          });
+          window.floweraApplyReceipt(data.conversation_id, 'read', data.last_message_id || null);
+        });
+        activeConvChannel.bind('messages.delivered', (data) => {
+          window.floweraApplyReceipt(data.conversation_id, 'delivered', data.last_message_id);
+        });
+        activeConvChannel.bind('user.typing', (data) => {
+          window.floweraApplyTyping(data);
         });
         activeConvChannel.bind('client-typing', (data) => {
-          if (data.user_id === {{ $user->id }}) return;
-          const sub = document.getElementById('chat-header-subtitle');
-          if (!sub) return;
-          if (!sub.dataset.origText) sub.dataset.origText = sub.textContent;
-          sub.textContent = currentIsGroup ? `${data.name} sedang mengetik...` : 'sedang mengetik...';
-          if (typingTimer) clearTimeout(typingTimer);
-          typingTimer = setTimeout(() => {
-            if (sub.dataset.origText) sub.textContent = sub.dataset.origText;
-          }, 3000);
+          window.floweraApplyTyping({ ...data, conversation_id: currentConvId, typing: true });
         });
       };
 
       window.subscribeConvChannel(currentConvId);
 
+      let typingStopTimer = null;
+      function sendTypingState(typing) {
+        fetch(`/chat/${currentConvId}/typing`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+          body: JSON.stringify({ typing }),
+        }).catch(() => {});
+      }
       msgInput?.addEventListener('input', () => {
-        if (!activeConvChannel || !pusherConnected) return;
         const now = Date.now();
-        if (now - lastTypingSent > 2000) {
+        if (msgInput.value.trim() && now - lastTypingSent > 2000) {
           lastTypingSent = now;
-          activeConvChannel.trigger('client-typing', {
-            user_id: {{ $user->id }},
-            name: @json($user->name),
-          });
+          sendTypingState(true);
         }
+        if (typingStopTimer) clearTimeout(typingStopTimer);
+        typingStopTimer = setTimeout(() => sendTypingState(false), 3000);
+      });
+      msgForm?.addEventListener('submit', () => {
+        if (typingStopTimer) clearTimeout(typingStopTimer);
+        lastTypingSent = 0;
+        sendTypingState(false);
       });
     }
 
@@ -1671,6 +1807,13 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
           lastMsgId = Math.max(lastMsgId, m.id);
           if (!m.is_mine) hasIncoming = true;
         });
+        if (hasIncoming) {
+          fetch(`/chat/${currentConvId}/delivered`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+            body: JSON.stringify({ last_message_id: lastMsgId }),
+          }).catch(() => {});
+        }
         if (hasIncoming) playNotificationChime();
 
         @if($settings->popup_notifications)

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Events\AvatarStateChanged;
 use App\Events\MessageSent;
+use App\Services\MessageReceipts;
 use App\Models\ActivityLog;
 use App\Models\Conversation;
 use App\Models\Division;
@@ -1077,6 +1078,7 @@ class WorkerAdminController extends Controller
             ->where('user_id', '!=', $user->id)
             ->increment('unread_count');
 
+        MessageReceipts::markDeliveredIfRecipientOnline($conversation, $message);
         $message->load(['sender', 'replyTo.sender']);
         $formatted = [
             'id' => $message->id,
@@ -1095,7 +1097,7 @@ class WorkerAdminController extends Controller
                 'body' => $message->replyTo->body ?? ($message->replyTo->attachment_name ?? 'Lampiran'),
             ] : null,
             'time' => $message->created_at->format('H.i'),
-            'is_read' => false,
+            ...MessageReceipts::payload($message),
             'is_starred' => false,
         ];
 
@@ -1391,6 +1393,7 @@ class WorkerAdminController extends Controller
             'attachment_type' => $m->attachment_type,
             'attachment_size' => $m->attachment_size,
             'deleted_for_everyone_at' => $m->deleted_for_everyone_at?->toIso8601String(),
+            ...MessageReceipts::payload($m),
             'created_at' => $m->created_at?->toIso8601String(),
         ];
     }

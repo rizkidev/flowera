@@ -39,6 +39,8 @@ class MessageSent implements ShouldBroadcastNow
                     ? explode(' ', $formattedMessage['sender_name'])[0] . ': ' . $previewText
                     : $previewText,
                 'sender_id' => $formattedMessage['sender_id'],
+                'message_id' => $formattedMessage['id'],
+                'receipt_state' => $formattedMessage['receipt_state'] ?? 'sent',
             ],
         ];
     }

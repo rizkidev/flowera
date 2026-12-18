@@ -12,17 +12,25 @@ class MessagesRead implements ShouldBroadcastNow
 {
     use Dispatchable, InteractsWithSockets, SerializesModels;
 
+    /**
+     * @param  int[]  $recipientIds  participant user channels to notify
+     *                               (senders update ticks in room + list)
+     */
     public function __construct(
         public int $conversationId,
         public int $readerId,
         public string $readAt,
+        private array $recipientIds = [],
     ) {}
 
     public function broadcastOn(): array
     {
-        return [
-            new PrivateChannel("conversation.{$this->conversationId}"),
-        ];
+        $channels = [new PrivateChannel("conversation.{$this->conversationId}")];
+        foreach (array_unique($this->recipientIds) as $uid) {
+            $channels[] = new PrivateChannel("user.{$uid}");
+        }
+
+        return $channels;
     }
 
     public function broadcastAs(): string

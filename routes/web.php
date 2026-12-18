@@ -112,6 +112,11 @@ Route::post('/api/worker/conversations/{conversation}/messages', [MuseWorkerCont
     ->withoutMiddleware([PreventRequestForgery::class])
     ->name('api.worker.messages.store');
 
+Route::post('/api/worker/typing', [MuseWorkerController::class, 'typing'])
+    ->middleware('throttle:120,1')
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->name('api.worker.typing');
+
 Route::post('/api/worker/avatar-state', [MuseWorkerController::class, 'updateAvatarState'])
     ->middleware('throttle:60,1')
     ->withoutMiddleware([PreventRequestForgery::class])
@@ -205,6 +210,8 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/chat/{conversation}/messages', [ChatController::class, 'loadOlderMessages'])->name('chat.messages.older');
     Route::post('/chat/{conversation}/messages', [ChatController::class, 'sendMessage'])->name('chat.messages.store');
     Route::post('/chat/{conversation}/read', [ChatController::class, 'markAsRead'])->name('chat.read');
+    Route::post('/chat/{conversation}/delivered', [ChatController::class, 'markDelivered'])->name('chat.delivered');
+    Route::post('/chat/{conversation}/typing', [ChatController::class, 'typing'])->middleware('throttle:120,1')->name('chat.typing');
     Route::get('/chat/{conversation}/poll', [ChatController::class, 'pollMessages'])->name('chat.messages.poll');
     Route::post('/chat/{conversation}/mute', [ChatController::class, 'toggleMute'])->name('chat.mute');
     Route::post('/chat/{conversation}/archive', [ChatController::class, 'toggleArchive'])->name('chat.archive');

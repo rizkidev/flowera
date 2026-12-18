@@ -7,6 +7,7 @@ use App\Models\Message;
 use App\Models\MuseWorker;
 use App\Models\TokenUsage;
 use App\Models\User;
+use App\Services\MessageReceipts;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
@@ -24,6 +25,12 @@ class BootstrapController extends Controller
             ->orderByDesc('conversations.updated_at')
             ->take(100)
             ->get();
+
+        foreach ($conversations as $conv) {
+            if ((int) $conv->pivot->unread_count > 0) {
+                MessageReceipts::acknowledgeDelivered($conv, $user);
+            }
+        }
 
         $formattedConversations = $conversations->map(function (Conversation $conv) use ($user) {
             $lastMsg = $conv->latestMessage;
@@ -50,6 +57,9 @@ class BootstrapController extends Controller
                 'is_group' => $conv->isGroup(),
                 'last_time' => $lastTime,
                 'preview' => $preview,
+                'last_message_id' => $lastMsg?->id,
+                'last_sender_id' => $lastMsg?->sender_id,
+                'last_receipt_state' => $lastMsg ? MessageReceipts::state($lastMsg) : null,
                 'unread_count' => (int) $conv->pivot->unread_count,
                 'is_muted' => (bool) $conv->pivot->is_muted,
                 'is_favorite' => (bool) $conv->pivot->is_favorite,
@@ -80,7 +90,7 @@ class BootstrapController extends Controller
                     'attachment_name' => $m->attachment_name,
                     'attachment_type' => $m->attachment_type,
                     'time' => $m->created_at->format('H.i'),
-                    'is_read' => $m->read_at !== null,
+                    ...MessageReceipts::payload($m),
                 ])->values();
         }
 

@@ -20,6 +20,7 @@ class Message extends Model
         'attachment_type',
         'attachment_size',
         'read_at',
+        'delivered_at',
         'deleted_for_everyone_at',
     ];
 
@@ -27,6 +28,7 @@ class Message extends Model
     {
         return [
             'read_at' => 'datetime',
+            'delivered_at' => 'datetime',
             'deleted_for_everyone_at' => 'datetime',
         ];
     }

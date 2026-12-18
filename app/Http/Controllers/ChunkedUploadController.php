@@ -362,6 +362,7 @@ class ChunkedUploadController extends Controller
             ->where('user_id', '!=', $user->id)
             ->increment('unread_count');
 
+        \App\Services\MessageReceipts::markDeliveredIfRecipientOnline($conversation, $message);
         $message->load(['sender', 'replyTo.sender']);
 
         $formatted = $this->formatMessage($message, $isWorker);
@@ -398,7 +399,7 @@ class ChunkedUploadController extends Controller
                 'body' => $message->replyTo->body ?? ($message->replyTo->attachment_name ?? 'Lampiran'),
             ] : null,
             'time' => $message->created_at->format('H.i'),
-            'is_read' => false,
+            ...\App\Services\MessageReceipts::payload($message),
             'is_starred' => false,
         ];
     }
