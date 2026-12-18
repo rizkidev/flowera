@@ -87,7 +87,11 @@ class ChatController extends Controller
                 ->where('user_id', $user->id)
                 ->first();
 
-            if ($activeParticipant && $activeParticipant->unread_count > 0) {
+            // Only the room route (/chat/{id}) means the user actually
+            // opened this conversation. On the list route (/chat) the
+            // first conversation is merely previewed in the desktop
+            // pane / hidden on mobile, so its unread badge must stay.
+            if ($conversation !== null && $activeParticipant && $activeParticipant->unread_count > 0) {
                 $activeParticipant->update([
                     'unread_count' => 0,
                     'last_read_at' => now(),
@@ -102,6 +106,13 @@ class ChatController extends Controller
                     } catch (\Throwable $e) {
                     }
                 }
+                // Keep the already-loaded list item + nav total in sync.
+                foreach ($filteredConversations as $listedConv) {
+                    if ($listedConv->id === $activeConversation->id) {
+                        $listedConv->pivot->unread_count = 0;
+                    }
+                }
+                $totalUnreadCount = (int) \App\Models\ConversationParticipant::where('user_id', $user->id)->sum('unread_count');
             }
 
             $msgQuery = $activeConversation->messages()
@@ -159,7 +170,9 @@ class ChatController extends Controller
 
         $conversation->load(['participants', 'creator']);
 
-        if ($participant->unread_count > 0) {
+        // Prefetch (hover/touch) passes ?peek=1 and must not clear the
+        // unread badge before the user actually opens the chat.
+        if (! $request->boolean('peek') && $participant->unread_count > 0) {
             $participant->update([
                 'unread_count' => 0,
                 'last_read_at' => now(),
@@ -479,7 +492,10 @@ class ChatController extends Controller
         $pollHasMore = $newMessages->count() > $pollLimit;
         $newMessages = $newMessages->take($pollLimit);
 
-        if ($newMessages->where('sender_id', '!=', $user->id)->isNotEmpty()) {
+        // The room poll also runs while the user sits on the chat list
+        // (room hidden on mobile / tab in background); only a poll that
+        // explicitly reports the room visible may clear unread.
+        if ($request->boolean('visible') && $newMessages->where('sender_id', '!=', $user->id)->isNotEmpty()) {
             $participant->update(['unread_count' => 0, 'last_read_at' => now()]);
         }
 

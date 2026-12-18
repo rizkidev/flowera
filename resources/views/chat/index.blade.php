@@ -140,7 +140,7 @@
                 : ($lastMsg?->created_at?->isYesterday() ? 'Kemarin' : $lastMsg?->created_at?->format('d/m'));
         @endphp
         <a href="{{ route('chat.show', $conv) }}"
-           data-conv-id="{{ $conv->id }}"
+           data-conv-id="{{ $conv->id }}" data-unread-count="{{ $unread }}"
            onclick="return openConversation(event, {{ $conv->id }}, '{{ route('chat.show', $conv) }}')"
            class="chat-list-item w-full px-gutter-lg py-gutter-md flex items-center gap-gutter-md text-left transition-colors {{ $isActive ? 'bg-light-surface-container-low dark:bg-dark-surface-container' : 'hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/40' }}">
           <div class="relative shrink-0">
@@ -151,11 +151,11 @@
           </div>
           <div class="flex-1 min-w-0">
             <div class="flex items-center justify-between gap-gutter-sm">
-              <span class="text-title-md text-light-on-surface dark:text-dark-on-surface truncate">{{ $conv->displayNameFor($user->id) }}</span>
+              <span data-chat-name class="text-title-md text-light-on-surface dark:text-dark-on-surface truncate {{ $unread > 0 ? 'font-bold' : '' }}">{{ $conv->displayNameFor($user->id) }}</span>
               <span data-last-time class="text-body-sm {{ $unread > 0 ? 'text-light-primary font-semibold' : 'text-light-on-surface-variant' }} tabular-nums shrink-0">{{ $lastTime }}</span>
             </div>
             <div class="flex items-center justify-between gap-gutter-sm mt-0.5">
-              <p class="text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant truncate flex items-center gap-1">
+              <p data-last-preview-wrap class="text-body-md {{ $unread > 0 ? 'text-light-on-surface dark:text-dark-on-surface font-semibold' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant' }} truncate flex items-center gap-1">
                 @if($lastMsg && $lastMsg->sender_id === $user->id)
                   <span class="material-symbols-outlined text-[16px] {{ $lastMsg->read_at ? 'text-light-primary' : 'text-light-on-surface-variant' }} shrink-0">done_all</span>
                 @endif
@@ -170,7 +170,7 @@
                   @endif
                 </span>
               </p>
-              <div class="flex items-center gap-1 shrink-0">
+              <div data-unread-wrap class="flex items-center gap-1 shrink-0">
                 @if($conv->pivot->is_muted)
                   <span class="material-symbols-outlined text-[15px] text-light-on-surface-variant">volume_off</span>
                 @endif
@@ -823,6 +823,54 @@
     }
   });
 
+  // --- Unread badge + bold styling for chat list items ---
+  // A conversation only counts as "being read" when its room is
+  // actually visible: on mobile the list route keeps the room pane
+  // hidden, and a background tab is not being looked at either.
+  window.floweraRoomVisible = function () {
+    if (document.visibilityState !== 'visible') return false;
+    const main = document.getElementById('chat-room-main');
+    if (!main || main.classList.contains('hidden')) return false;
+    return window.getComputedStyle(main).display !== 'none';
+  };
+  window.floweraSetChatItemUnread = function (item, count) {
+    if (!item) return;
+    count = Math.max(0, Number(count) || 0);
+    item.dataset.unreadCount = count;
+    item.dataset.unreadUpdatedAt = Date.now();
+    const nameEl = item.querySelector('[data-chat-name]');
+    if (nameEl) nameEl.classList.toggle('font-bold', count > 0);
+    const prevWrap = item.querySelector('[data-last-preview-wrap]');
+    if (prevWrap) {
+      prevWrap.classList.toggle('font-semibold', count > 0);
+      prevWrap.classList.toggle('text-light-on-surface', count > 0);
+      prevWrap.classList.toggle('dark:text-dark-on-surface', count > 0);
+      prevWrap.classList.toggle('text-light-on-surface-variant', count === 0);
+      prevWrap.classList.toggle('dark:text-dark-on-surface-variant', count === 0);
+    }
+    const timeEl = item.querySelector('[data-last-time]');
+    if (timeEl) {
+      timeEl.classList.toggle('text-light-primary', count > 0);
+      timeEl.classList.toggle('font-semibold', count > 0);
+      timeEl.classList.toggle('text-light-on-surface-variant', count === 0);
+    }
+    let badge = item.querySelector('[data-unread-badge]');
+    if (count > 0) {
+      if (!badge) {
+        const wrap = item.querySelector('[data-unread-wrap]');
+        if (wrap) {
+          badge = document.createElement('span');
+          badge.setAttribute('data-unread-badge', '');
+          badge.className = 'min-w-[20px] h-5 px-1.5 rounded-full bg-light-primary-container text-light-on-primary text-label-md flex items-center justify-center tabular-nums';
+          wrap.appendChild(badge);
+        }
+      }
+      if (badge) badge.textContent = count > 99 ? '99+' : count;
+    } else if (badge) {
+      badge.remove();
+    }
+  };
+
   // Real-time Chat List Sync (handles mobile back/bfcache + live updates)
   async function refreshChatList() {
     try {
@@ -844,23 +892,9 @@
             avatar_animations: c.avatar_animations,
           });
         }
-        const existingBadge = item.querySelector('[data-unread-badge]');
-        if (c.unread_count > 0) {
-          if (existingBadge) {
-            existingBadge.textContent = c.unread_count;
-          } else {
-            const badgeWrap = item.querySelector('.flex.items-center.gap-1.shrink-0');
-            if (badgeWrap) {
-              const span = document.createElement('span');
-              span.setAttribute('data-unread-badge', '');
-              span.className = 'min-w-[20px] h-5 px-1.5 rounded-full bg-light-primary-container text-light-on-primary text-label-md flex items-center justify-center tabular-nums';
-              span.textContent = c.unread_count;
-              badgeWrap.appendChild(span);
-            }
-          }
-        } else if (existingBadge) {
-          existingBadge.remove();
-        }
+        const isOpenRoom = Number(c.id) === Number(window.__floweraCurrentConvId)
+          && window.floweraRoomVisible();
+        window.floweraSetChatItemUnread(item, isOpenRoom ? 0 : c.unread_count);
       });
     } catch (e) {}
   }
@@ -891,6 +925,7 @@
           : [];
     @endphp
     let currentConvId = {{ $activeConversation->id }};
+    window.__floweraCurrentConvId = currentConvId;
     let currentIsGroup = {{ $activeConversation->isGroup() ? 'true' : 'false' }};
     let currentGroupMembers = @json($initialGroupMembers);
     let lastMsgId = {{ $messages->last()?->id ?? 0 }};
@@ -937,8 +972,8 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
 
     const convCache = new Map();
 
-    async function fetchConvData(convId) {
-      const res = await fetch(`/chat/${convId}/data`, {
+    async function fetchConvData(convId, peek = false) {
+      const res = await fetch(`/chat/${convId}/data${peek ? '?peek=1' : ''}`, {
         headers: { 'Accept': 'application/json' },
       });
       if (!res.ok) return null;
@@ -951,7 +986,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       const cid = Number(item.dataset.convId);
       const prefetch = () => {
         const c = convCache.get(cid);
-        if (!c || (Date.now() - c.ts) > 15000) fetchConvData(cid).catch(() => {});
+        if (!c || (Date.now() - c.ts) > 15000) fetchConvData(cid, true).catch(() => {});
       };
       item.addEventListener('pointerenter', prefetch, { passive: true });
       item.addEventListener('touchstart', prefetch, { passive: true });
@@ -959,6 +994,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
 
     function applyConversationData(data, url, pushHistory) {
       currentConvId = data.id;
+      window.__floweraCurrentConvId = currentConvId;
       currentIsGroup = !!data.is_group;
       currentGroupMembers = data.group_members || [];
       mentionPopover?.setAttribute('hidden', '');
@@ -969,7 +1005,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         const isTarget = Number(el.dataset.convId) === currentConvId;
         el.classList.toggle('bg-light-surface-container-low', isTarget);
         el.classList.toggle('dark:bg-dark-surface-container', isTarget);
-        if (isTarget) el.querySelector('[data-unread-badge]')?.remove();
+        if (isTarget) window.floweraSetChatItemUnread(el, 0);
       });
 
       // Update header
@@ -1028,10 +1064,26 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       document.querySelector('section')?.classList.remove('hidden');
     }
 
+    function markCurrentConversationRead() {
+      const item = document.querySelector(`.chat-list-item[data-conv-id="${currentConvId}"]`);
+      window.floweraSetChatItemUnread(item, 0);
+      fetch(`/chat/${currentConvId}/read`, {
+        method: 'POST',
+        headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+      }).catch(() => {});
+    }
+    window.__floweraMarkCurrentRead = markCurrentConversationRead;
+    // Desktop list route shows the room pane next to the list, so the
+    // previewed conversation really is on screen there.
+    if (window.innerWidth >= 1024 && window.floweraRoomVisible()) {
+      markCurrentConversationRead();
+    }
+
     window.openConversation = async function (event, convId, url, pushHistory = true) {
       if (event) event.preventDefault();
       if (convId === currentConvId && pushHistory) {
         showRoomOnMobile();
+        markCurrentConversationRead();
         return false;
       }
 
@@ -1039,6 +1091,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       if (cached && (Date.now() - cached.ts) < 15000) {
         applyConversationData(cached.data, url, pushHistory);
         showRoomOnMobile();
+        markCurrentConversationRead();
         window.subscribeConvChannel?.(convId);
         fetchConvData(convId).then((fresh) => {
           if (fresh && currentConvId === convId) applyConversationData(fresh, url, false);
@@ -1437,8 +1490,11 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       pusher.connection.bind('state_change', (states) => {
         const nowConnected = states.current === 'connected';
         if (nowConnected && wasDisconnected) {
+          if (!window.floweraRoomVisible()) {
+            refreshChatList();
+          } else {
           // Sync missed messages after temporary disconnect / airplane mode
-          fetch(`/chat/${currentConvId}/poll?after_id=${lastMsgId}`, {
+          fetch(`/chat/${currentConvId}/poll?after_id=${lastMsgId}&visible=1`, {
             headers: { 'Accept': 'application/json' },
           }).then(r => r.ok ? r.json() : null).then(data => {
             if (!data) return;
@@ -1447,6 +1503,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
               lastMsgId = Math.max(lastMsgId, m.id);
             });
           }).catch(() => {});
+          }
         }
         if (!nowConnected) wasDisconnected = true;
         pusherConnected = nowConnected;
@@ -1469,15 +1526,21 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       });
       userChannel.bind('message.sent', (data) => {
         const cid = data.conversation_id;
-        // Single broadcast channel: also render into the open room.
-        if (cid === currentConvId && data.message && data.message.sender_id !== {{ $user->id }}) {
+        const incoming = data.message && data.message.sender_id !== {{ $user->id }};
+        // The room only counts as read when it is actually visible.
+        // On the mobile list page currentConvId still points at the
+        // previewed conversation, but the user has not opened it.
+        const roomVisible = cid === currentConvId && window.floweraRoomVisible();
+        if (cid === currentConvId && incoming) {
           appendMessage(data.message);
           lastMsgId = Math.max(lastMsgId, data.message.id);
           playNotificationChime();
-          fetch(`/chat/${currentConvId}/read`, {
-            method: 'POST',
-            headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
-          }).catch(() => {});
+          if (roomVisible) {
+            fetch(`/chat/${currentConvId}/read`, {
+              method: 'POST',
+              headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+            }).catch(() => {});
+          }
         }
         const item = document.querySelector(`.chat-list-item[data-conv-id="${cid}"]`);
         if (item && data.conversation_preview) {
@@ -1487,21 +1550,12 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
           if (prevEl) prevEl.textContent = data.conversation_preview.preview;
           item.parentElement?.prepend(item);
 
-          if (cid !== currentConvId && data.conversation_preview.sender_id !== {{ $user->id }}) {
-            playNotificationChime();
-            const existing = item.querySelector('[data-unread-badge]');
-            if (existing) {
-              existing.textContent = Number(existing.textContent || 0) + 1;
-            } else {
-              const wrap = item.querySelector('.flex.items-center.gap-1.shrink-0');
-              if (wrap) {
-                const span = document.createElement('span');
-                span.setAttribute('data-unread-badge', '');
-                span.className = 'min-w-[20px] h-5 px-1.5 rounded-full bg-light-primary-container text-light-on-primary text-label-md flex items-center justify-center tabular-nums';
-                span.textContent = '1';
-                wrap.appendChild(span);
-              }
-            }
+          if (!roomVisible && data.conversation_preview.sender_id !== {{ $user->id }}) {
+            if (cid !== currentConvId) playNotificationChime();
+            const current = Number(item.dataset.unreadCount || item.querySelector('[data-unread-badge]')?.textContent || 0);
+            window.floweraSetChatItemUnread(item, current + 1);
+          } else if (roomVisible) {
+            window.floweraSetChatItemUnread(item, 0);
           }
         }
       });
@@ -1549,6 +1603,12 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       });
     }
 
+    document.addEventListener('visibilitychange', () => {
+      if (window.floweraRoomVisible()) {
+        markCurrentConversationRead();
+      }
+    });
+
     let lastToastKey = '';
     let toastTimer = null;
     const popupToastEl = document.getElementById('popup-notification');
@@ -1593,8 +1653,14 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
     }
     setInterval(async () => {
       if (pusherConnected) return;
+      if (!window.floweraRoomVisible()) {
+        // On the list page the fallback only syncs badges/previews;
+        // polling the hidden room would mark its messages read.
+        refreshChatList();
+        return;
+      }
       try {
-        const res = await fetch(`/chat/${currentConvId}/poll?after_id=${lastMsgId}`, {
+        const res = await fetch(`/chat/${currentConvId}/poll?after_id=${lastMsgId}&visible=1`, {
           headers: { 'Accept': 'application/json' },
         });
         if (!res.ok) return;

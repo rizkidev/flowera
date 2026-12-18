@@ -493,6 +493,15 @@
           if (preview && c.preview) preview.textContent = c.preview;
           const time = item.querySelector('[data-last-time]');
           if (time && c.last_time) time.textContent = c.last_time;
+          // Apply unread badge/bold from the snapshot, but never let a
+          // stale cached snapshot undo a newer realtime badge.
+          const snapshotAt = data.generated_at ? Date.parse(data.generated_at) : 0;
+          const itemAt = Number(item.dataset.unreadUpdatedAt || 0);
+          if (window.floweraSetChatItemUnread && (!snapshotAt || snapshotAt >= itemAt)) {
+            const isOpenRoom = Number(c.id) === Number(window.__floweraCurrentConvId)
+              && window.floweraRoomVisible?.();
+            window.floweraSetChatItemUnread(item, isOpenRoom ? 0 : (c.unread_count || 0));
+          }
           const av = item.querySelector('[data-avatar]');
           if (av && c.avatar_url) {
             if (c.avatar_user_id) {
