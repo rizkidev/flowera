@@ -186,7 +186,7 @@
       </button>
     </div>
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
-      <input type="text" name="worker_name" required placeholder="Nama pekerja (mis. Fajar)" class="px-3 py-2 rounded-md border border-light-outline-variant text-body-sm">
+      <input type="text" name="worker_name" required placeholder="Nama pekerja (mis. Anto)" class="px-3 py-2 rounded-md border border-light-outline-variant text-body-sm">
       <input type="text" name="account_label" required placeholder="Label akun (mis. akun utama)" class="px-3 py-2 rounded-md border border-light-outline-variant text-body-sm">
     </div>
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">

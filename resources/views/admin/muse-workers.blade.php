@@ -194,10 +194,6 @@
     <input type="text" name="name" required placeholder="Nama pekerja (mis. Citra Marketing)" class="px-3 py-2 rounded-md border border-light-outline-variant text-body-sm">
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
       <input type="text" name="role" required placeholder="Peran / Divisi" class="px-3 py-2 rounded-md border border-light-outline-variant text-body-sm">
-      <select name="language" class="px-3 py-2 rounded-md border border-light-outline-variant text-body-sm">
-        <option value="id">Bahasa Indonesia</option>
-        <option value="en">English</option>
-      </select>
     </div>
     <input type="text" name="task_description" placeholder="Deskripsi tugas (opsional)" class="px-3 py-2 rounded-md border border-light-outline-variant text-body-sm">
     <div>

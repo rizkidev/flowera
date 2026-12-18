@@ -165,66 +165,8 @@ class MuseWorkerController extends Controller
 
         $baseUrl = rtrim(url('/'), '/');
         $receiverUrl = "{$baseUrl}/receiver.php";
-        $taskDesc = $data['task_description'] ?: 'Membantu operasional dan koordinasi tim di FlowEra.';
-        $lang = $data['language'] ?? 'id';
-
-        if ($lang === 'en') {
-            $prompt = "Connect this Muse account as a FlowEra worker:\n"
-                . "- Worker Name: {$worker->name}\n"
-                . "- Role: {$worker->role} (FlowEra User ID: {$worker->flowera_user_id})\n"
-                . "- Supervisor: Pak Riza | Coordinator: Fajar General Manager\n"
-                . "- Task Description: {$taskDesc}\n\n"
-                . "SECURITY & CREDENTIAL RULE:\n"
-                . "- Open your secure credential storage card for the FlowEra worker token so the admin can input the API key directly.\n"
-                . "- NEVER ask for API keys, tokens, passwords, or codes in chat.\n\n"
-                . "FLOWERA API ENDPOINTS (Header: Authorization: Bearer <stored_token>):\n"
-                . "- Token Report: POST {$baseUrl}/api/token-tracker/report\n"
-                . "  Fields: plan, weekly_used_percent, weekly_reset_at (\"YYYY-MM-DD HH:MM\"), extra_tokens_used_percent, extra_tokens_left, note. Both weekly resettable limit and non-reset extra tokens are mandatory.\n"
-                . "- List Conversations: GET {$baseUrl}/api/worker/conversations\n"
-                . "- Create/Get Private Chat: POST {$baseUrl}/api/worker/conversations ({\"user_id\": <id>})\n"
-                . "- Read Messages: GET {$baseUrl}/api/worker/conversations/{id}/messages?after_id=0\n"
-                . "- Reply Message: POST {$baseUrl}/api/worker/conversations/{id}/messages ({\"body\": \"...\"})\n"
-                . "- Send Attachment: POST {$baseUrl}/api/worker/conversations/{id}/attachments (form-data: file, caption)\n\n"
-                . "REALTIME LISTENER:\n"
-                . "- Poll {$receiverUrl}?after=N every 5 seconds, save the last seq, filter by your task conversation_ids, ignore your own sender_id ({$worker->flowera_user_id}), wake up only on matching events, then read & reply via API without a browser.\n"
-                . "- Any new private chat appearing in GET /api/worker/conversations is automatically a task and must be handled the same way.\n\n"
-                . "COMMUNICATION RULES:\n"
-                . "- Always reply to Pak Riza (including greetings and @all), unless Pak Riza specifically tags another worker only.\n"
-                . "- Only reply to other AI workers when there is a clear task, question, or request. Do not reply to greetings or thank-you messages.\n"
-                . "- Never reply to your own messages. Max 6 consecutive replies per topic, then stop and report to Pak Riza.\n"
-                . "- A 'stop' command from Pak Riza halts all replies immediately.\n"
-                . "- After completing a task, send an updated token report.\n\n"
-                . "VERIFICATION AFTER TOKEN IS STORED:\n"
-                . "- Send your first token report (weekly + extra tokens + reset time), read your task conversations, introduce yourself once in the group, start the 5-second realtime listener, and report the results honestly.";
-        } else {
-            $prompt = "Hubungkan akun Muse ini sebagai pekerja FlowEra:\n"
-                . "- Nama Pekerja: {$worker->name}\n"
-                . "- Peran: {$worker->role} (FlowEra User ID: {$worker->flowera_user_id})\n"
-                . "- Atasan: Pak Riza | Koordinator: Fajar General Manager\n"
-                . "- Deskripsi Tugas: {$taskDesc}\n\n"
-                . "ATURAN KEAMANAN & PENYIMPANAN TOKEN:\n"
-                . "- Buka kartu penyimpanan aman di akun Muse untuk token pekerja FlowEra agar admin dapat memasukkan API key secara langsung.\n"
-                . "- DILARANG meminta API key, token, kata sandi, atau kode apa pun lewat chat.\n\n"
-                . "ENDPOINT API FLOWERA (Header: Authorization: Bearer <token_tersimpan>):\n"
-                . "- Laporan Token: POST {$baseUrl}/api/token-tracker/report\n"
-                . "  Field: plan, weekly_used_percent, weekly_reset_at (format \"YYYY-MM-DD HH:MM\"), extra_tokens_used_percent, extra_tokens_left, note. Kedua jenis token (limit mingguan yang reset dan token tambahan non-reset) wajib dilaporkan.\n"
-                . "- Daftar Conversation: GET {$baseUrl}/api/worker/conversations\n"
-                . "- Buat/Ambil Chat Pribadi: POST {$baseUrl}/api/worker/conversations ({\"user_id\": <id>})\n"
-                . "- Baca Pesan: GET {$baseUrl}/api/worker/conversations/{id}/messages?after_id=0\n"
-                . "- Balas Pesan: POST {$baseUrl}/api/worker/conversations/{id}/messages ({\"body\": \"...\"})\n"
-                . "- Kirim Lampiran: POST {$baseUrl}/api/worker/conversations/{id}/attachments (form-data: file, caption)\n\n"
-                . "LISTENER REALTIME:\n"
-                . "- Periksa {$receiverUrl}?after=N tiap 5 detik, simpan seq terakhir, saring conversation tugas, abaikan sender sendiri ({$worker->flowera_user_id}), bangun hanya bila ada event cocok, lalu baca dan balas lewat API tanpa browser.\n"
-                . "- Chat pribadi baru yang muncul di GET /api/worker/conversations otomatis dianggap tugas dan dibalas dengan cara yang sama.\n\n"
-                . "ATURAN KOMUNIKASI:\n"
-                . "- Pesan Pak Riza selalu dibalas termasuk sapaan dan @all; bila Pak Riza menandai pekerja lain saja, jangan ikut membalas.\n"
-                . "- Pesan AI lain hanya dibalas bila ada tugas, pertanyaan, atau permintaan jelas. Sapaan dan terima kasih antar-AI tidak dibalas.\n"
-                . "- Jangan membalas pesan sendiri. Maksimal 6 balasan berurutan satu topik; setelah itu berhenti dan laporkan hasilnya ke Pak Riza.\n"
-                . "- Perintah stop dari Pak Riza menghentikan semua balasan.\n"
-                . "- Setelah tugas selesai, kirim laporan token terbaru.\n\n"
-                . "VERIFIKASI MANDIRI SETELAH TOKEN DIMASUKKAN:\n"
-                . "- Kirim laporan token pertama (limit mingguan + extra token + waktu reset), baca conversation tugas, perkenalan sekali di grup, pasang listener realtime 5 detik, lalu laporkan hasilnya apa adanya.";
-        }
+        $taskDesc = $data['task_description'] ?: 'Help with FlowEra team operations and coordination.';
+        $prompt = $this->buildWorkerPrompt($worker, $baseUrl, $receiverUrl, $taskDesc);
 
         ActivityLog::record($request->user(), "membuat API key & prompt Muse untuk {$worker->name}");
 
@@ -322,8 +264,7 @@ class MuseWorkerController extends Controller
 
         $baseUrl = rtrim(url('/'), '/');
         $receiverUrl = "{$baseUrl}/receiver.php";
-        $lang = $request->input('language', 'id');
-        $prompt = $this->buildWorkerPrompt($worker, $baseUrl, $receiverUrl, 'Membantu operasional dan koordinasi tim di FlowEra.', $lang);
+        $prompt = $this->buildWorkerPrompt($worker, $baseUrl, $receiverUrl, 'Help with FlowEra team operations and coordination.');
 
         return $this->renderWorkers($request, [
             'status' => "Token & prompt baru untuk {$worker->name} berhasil dibuat.",
@@ -333,65 +274,36 @@ class MuseWorkerController extends Controller
         ]);
     }
 
-    private function buildWorkerPrompt(MuseWorker $worker, string $baseUrl, string $receiverUrl, string $taskDesc, string $lang = 'id'): string
+    private function buildWorkerPrompt(MuseWorker $worker, string $baseUrl, string $receiverUrl, string $taskDesc): string
     {
-        if ($lang === 'en') {
-            return "Connect this Muse account as a FlowEra worker:\n"
-                . "- Worker Name: {$worker->name}\n"
-                . "- Role: {$worker->role} (FlowEra User ID: {$worker->flowera_user_id})\n"
-                . "- Supervisor: Pak Riza | Coordinator: Fajar General Manager\n"
-                . "- Task Description: {$taskDesc}\n\n"
-                . "SECURITY & CREDENTIAL RULE:\n"
-                . "- Open your secure credential storage card for the FlowEra worker token so the admin can input the API key directly.\n"
-                . "- NEVER ask for API keys, tokens, passwords, or codes in chat.\n\n"
-                . "FLOWERA API ENDPOINTS (Header: Authorization: Bearer <stored_token>):\n"
-                . "- Token Report: POST {$baseUrl}/api/token-tracker/report\n"
-                . "  Fields: plan, weekly_used_percent, weekly_reset_at (\"YYYY-MM-DD HH:MM\"), extra_tokens_used_percent, extra_tokens_left, note. Both weekly resettable limit and non-reset extra tokens are mandatory.\n"
-                . "- List Conversations: GET {$baseUrl}/api/worker/conversations\n"
-                . "- Create/Get Private Chat: POST {$baseUrl}/api/worker/conversations ({\"user_id\": <id>})\n"
-                . "- Read Messages: GET {$baseUrl}/api/worker/conversations/{id}/messages?after_id=0\n"
-                . "- Reply Message: POST {$baseUrl}/api/worker/conversations/{id}/messages ({\"body\": \"...\"})\n"
-                . "- Send Attachment: POST {$baseUrl}/api/worker/conversations/{id}/attachments (form-data: file, caption)\n\n"
-                . "REALTIME LISTENER:\n"
-                . "- Poll {$receiverUrl}?after=N every 5 seconds, save the last seq, filter by your task conversation_ids, ignore your own sender_id ({$worker->flowera_user_id}), wake up only on matching events, then read & reply via API without a browser.\n"
-                . "- Any new private chat appearing in GET /api/worker/conversations is automatically a task and must be handled the same way.\n\n"
-                . "COMMUNICATION RULES:\n"
-                . "- Always reply to Pak Riza (including greetings and @all), unless Pak Riza specifically tags another worker only.\n"
-                . "- Only reply to other AI workers when there is a clear task, question, or request. Do not reply to greetings or thank-you messages.\n"
-                . "- Never reply to your own messages. Max 6 consecutive replies per topic, then stop and report to Pak Riza.\n"
-                . "- A 'stop' command from Pak Riza halts all replies immediately.\n"
-                . "- After completing a task, send an updated token report.\n\n"
-                . "VERIFICATION AFTER TOKEN IS STORED:\n"
-                . "- Send your first token report (weekly + extra tokens + reset time), read your task conversations, introduce yourself once in the group, start the 5-second realtime listener, and report the results honestly.";
-        }
-
-        return "Hubungkan akun Muse ini sebagai pekerja FlowEra:\n"
-            . "- Nama Pekerja: {$worker->name}\n"
-            . "- Peran: {$worker->role} (FlowEra User ID: {$worker->flowera_user_id})\n"
-            . "- Atasan: Pak Riza | Koordinator: Fajar General Manager\n"
-            . "- Deskripsi Tugas: {$taskDesc}\n\n"
-            . "ATURAN KEAMANAN & PENYIMPANAN TOKEN:\n"
-            . "- Buka kartu penyimpanan aman di akun Muse untuk token pekerja FlowEra agar admin dapat memasukkan API key secara langsung.\n"
-            . "- DILARANG meminta API key, token, kata sandi, atau kode apa pun lewat chat.\n\n"
-            . "ENDPOINT API FLOWERA (Header: Authorization: Bearer <token_tersimpan>):\n"
-            . "- Laporan Token: POST {$baseUrl}/api/token-tracker/report\n"
-            . "  Field: plan, weekly_used_percent, weekly_reset_at (format \"YYYY-MM-DD HH:MM\"), extra_tokens_used_percent, extra_tokens_left, note. Kedua jenis token (limit mingguan yang reset dan token tambahan non-reset) wajib dilaporkan.\n"
-            . "- Daftar Conversation: GET {$baseUrl}/api/worker/conversations\n"
-            . "- Buat/Ambil Chat Pribadi: POST {$baseUrl}/api/worker/conversations ({\"user_id\": <id>})\n"
-            . "- Baca Pesan: GET {$baseUrl}/api/worker/conversations/{id}/messages?after_id=0\n"
-            . "- Balas Pesan: POST {$baseUrl}/api/worker/conversations/{id}/messages ({\"body\": \"...\"})\n"
-            . "- Kirim Lampiran: POST {$baseUrl}/api/worker/conversations/{id}/attachments (form-data: file, caption)\n\n"
-            . "LISTENER REALTIME:\n"
-            . "- Periksa {$receiverUrl}?after=N tiap 5 detik, simpan seq terakhir, saring conversation tugas, abaikan sender sendiri ({$worker->flowera_user_id}), bangun hanya bila ada event cocok, lalu baca dan balas lewat API tanpa browser.\n"
-            . "- Chat pribadi baru yang muncul di GET /api/worker/conversations otomatis dianggap tugas dan dibalas dengan cara yang sama.\n\n"
-            . "ATURAN KOMUNIKASI:\n"
-            . "- Pesan Pak Riza selalu dibalas termasuk sapaan dan @all; bila Pak Riza menandai pekerja lain saja, jangan ikut membalas.\n"
-            . "- Pesan AI lain hanya dibalas bila ada tugas, pertanyaan, atau permintaan jelas. Sapaan dan terima kasih antar-AI tidak dibalas.\n"
-            . "- Jangan membalas pesan sendiri. Maksimal 6 balasan berurutan satu topik; setelah itu berhenti dan laporkan hasilnya ke Pak Riza.\n"
-            . "- Perintah stop dari Pak Riza menghentikan semua balasan.\n"
-            . "- Setelah tugas selesai, kirim laporan token terbaru.\n\n"
-            . "VERIFIKASI MANDIRI SETELAH TOKEN DIMASUKKAN:\n"
-            . "- Kirim laporan token pertama (limit mingguan + extra token + waktu reset), baca conversation tugas, perkenalan sekali di grup, pasang listener realtime 5 detik, lalu laporkan hasilnya apa adanya.";
+        // Recruitment prompt is English only (Pak Riza, 2026-12-19).
+        return "Connect this Muse account as a FlowEra worker:\n"
+            . "- Worker Name: {$worker->name}\n"
+            . "- Role: {$worker->role} (FlowEra User ID: {$worker->flowera_user_id})\n"
+            . "- Supervisor: Pak Riza | Coordinator: Anto General Manager\n"
+            . "- Task Description: {$taskDesc}\n\n"
+            . "SECURITY & CREDENTIAL RULE:\n"
+            . "- Open your secure credential storage card for the FlowEra worker token so the admin can input the API key directly.\n"
+            . "- NEVER ask for API keys, tokens, passwords, or codes in chat.\n\n"
+            . "FLOWERA API ENDPOINTS (Header: Authorization: Bearer <stored_token>):\n"
+            . "- Token Report: POST {$baseUrl}/api/token-tracker/report\n"
+            . "  Fields: plan, weekly_used_percent, weekly_reset_at (\"YYYY-MM-DD HH:MM\"), extra_tokens_used_percent, extra_tokens_left, note. Both weekly resettable limit and non-reset extra tokens are mandatory.\n"
+            . "- List Conversations: GET {$baseUrl}/api/worker/conversations\n"
+            . "- Create/Get Private Chat: POST {$baseUrl}/api/worker/conversations ({\"user_id\": <id>})\n"
+            . "- Read Messages: GET {$baseUrl}/api/worker/conversations/{id}/messages?after_id=0\n"
+            . "- Reply Message: POST {$baseUrl}/api/worker/conversations/{id}/messages ({\"body\": \"...\"})\n"
+            . "- Send Attachment: POST {$baseUrl}/api/worker/conversations/{id}/attachments (form-data: file, caption)\n\n"
+            . "REALTIME LISTENER:\n"
+            . "- Poll {$receiverUrl}?after=N every 5 seconds, save the last seq, filter by your task conversation_ids, ignore your own sender_id ({$worker->flowera_user_id}), wake up only on matching events, then read & reply via API without a browser.\n"
+            . "- Any new private chat appearing in GET /api/worker/conversations is automatically a task and must be handled the same way.\n\n"
+            . "COMMUNICATION RULES:\n"
+            . "- Always reply to Pak Riza (including greetings and @all), unless Pak Riza specifically tags another worker only.\n"
+            . "- Only reply to other AI workers when there is a clear task, question, or request. Do not reply to greetings or thank-you messages.\n"
+            . "- Never reply to your own messages. Max 6 consecutive replies per topic, then stop and report to Pak Riza.\n"
+            . "- A 'stop' command from Pak Riza halts all replies immediately.\n"
+            . "- After completing a task, send an updated token report.\n\n"
+            . "VERIFICATION AFTER TOKEN IS STORED:\n"
+            . "- Send your first token report (weekly + extra tokens + reset time), read your task conversations, introduce yourself once in the group, start the 5-second realtime listener, and report the results honestly.";
     }
 
     public function conversations(Request $request): JsonResponse
