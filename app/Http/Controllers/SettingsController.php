@@ -65,7 +65,7 @@ class SettingsController extends Controller
             'name' => ['required', 'string', 'max:120'],
             'job_title' => ['nullable', 'string', 'max:100'],
             'bio' => ['nullable', 'string', 'max:500'],
-            'avatar' => ['nullable', 'image', 'max:2048'],
+            'avatar' => ['nullable', 'image', 'mimes:jpg,jpeg,png,gif,webp', 'max:2048'],
         ]);
 
         if ($request->hasFile('avatar')) {
@@ -104,7 +104,7 @@ class SettingsController extends Controller
         $settings->update([
             'security_notifications' => $request->boolean('security_notifications'),
             'two_factor_enabled' => $request->boolean('two_factor_enabled'),
-            'two_factor_pin' => ! empty($data['two_factor_pin']) ? $data['two_factor_pin'] : $settings->two_factor_pin,
+            'two_factor_pin' => ! empty($data['two_factor_pin']) ? Hash::make($data['two_factor_pin']) : $settings->two_factor_pin,
             'recovery_email' => $data['recovery_email'] ?? $settings->recovery_email,
         ]);
 
@@ -141,7 +141,7 @@ class SettingsController extends Controller
                 'role' => $user->role,
                 'status' => $user->status,
             ],
-            'settings' => $user->getOrCreateSettings()->toArray(),
+            'settings' => collect($user->getOrCreateSettings()->toArray())->except(['two_factor_pin'])->all(),
             'linked_devices' => $user->linkedDevices()->get(['device_name', 'device_type', 'ip_address', 'last_active_at'])->toArray(),
         ];
 
@@ -279,6 +279,7 @@ class SettingsController extends Controller
 
         $request->user()->getOrCreateSettings()->update(['language' => $data['language']]);
         app()->setLocale($data['language']);
+        $request->session()->put('flowera_locale', $data['language']);
 
         return redirect()->route('settings.index', 'bahasa')->with('status', 'Bahasa aplikasi diperbarui.');
     }

@@ -103,7 +103,9 @@ class ChatController extends Controller
                 }
             }
 
-            $msgQuery = $activeConversation->messages()->with(['sender', 'replyTo.sender', 'starredBy']);
+            $msgQuery = $activeConversation->messages()
+                ->where('id', '>', $this->clearedBeforeId($activeParticipant))
+                ->with(['sender', 'replyTo.sender', 'starredBy']);
             $chatSearch = trim((string) $request->query('chat_search', ''));
             if ($chatSearch !== '') {
                 $msgQuery->where('body', 'like', '%' . $chatSearch . '%');
@@ -173,6 +175,7 @@ class ChatController extends Controller
         }
 
         $messages = $conversation->messages()
+            ->where('id', '>', $this->clearedBeforeId($participant))
             ->with(['sender', 'replyTo.sender', 'starredBy'])
             ->reorder('id', 'desc')
             ->take(40)
@@ -296,7 +299,9 @@ class ChatController extends Controller
 
         $data = $request->validate([
             'body' => ['nullable', 'string', 'max:5000'],
-            'reply_to_id' => ['nullable', 'integer', 'exists:messages,id'],
+            'reply_to_id' => ['nullable', 'integer',
+                \Illuminate\Validation\Rule::exists('messages', 'id')
+                    ->where('conversation_id', $conversation->id)],
             'attachment' => ['nullable', 'file', 'max:10240'],
         ]);
 
@@ -338,8 +343,13 @@ class ChatController extends Controller
         } catch (\Throwable $e) {
         }
 
-        \App\Services\MuseWebhook::messageCreated($message, $conversation, $user);
-        app(\App\Services\WebPushService::class)->sendNewMessageNotification($conversation, $message, $user);
+        // Webhook + WebPush run after the response is sent, so a slow
+        // receiver/push service never delays the sender.
+        app()->terminating(function () use ($message, $conversation, $user) {
+            \App\Services\MuseWebhook::messageCreated($message, $conversation, $user);
+            app(\App\Services\WebPushService::class)
+                ->sendNewMessageNotification($conversation, $message, $user);
+        });
 
         if ($request->expectsJson()) {
             return response()->json([
@@ -361,6 +371,7 @@ class ChatController extends Controller
         $limit = min(50, max(10, (int) $request->query('limit', 30)));
 
         $messages = $conversation->messages()
+            ->where('id', '>', $this->clearedBeforeId($participant))
             ->where('id', '<', $beforeId)
             ->with(['sender', 'replyTo.sender', 'starredBy'])
             ->reorder('id', 'desc')
@@ -410,7 +421,7 @@ class ChatController extends Controller
         $afterId = (int) $request->query('after_id', 0);
 
         $newMessages = $conversation->messages()
-            ->where('id', '>', $afterId)
+            ->where('id', '>', max($afterId, $this->clearedBeforeId($participant)))
             ->with(['sender', 'replyTo.sender', 'starredBy'])
             ->get();
 
@@ -516,9 +527,24 @@ class ChatController extends Controller
     public function clearChat(Request $request, Conversation $conversation): RedirectResponse
     {
         $participant = $conversation->participantRecords()->where('user_id', $request->user()->id)->firstOrFail();
-        $conversation->messages()->delete();
 
-        return redirect()->route('chat.show', $conversation)->with('status', 'Riwayat pesan obrolan telah dibersihkan.');
+        // Clear only for this user: remember the newest message id and
+        // hide everything up to it for this participant. Other
+        // participants keep the full history.
+        if (! \Illuminate\Support\Facades\Schema::hasColumn('conversation_participants', 'cleared_before_message_id')) {
+            return back()->withErrors(['body' => 'Fitur bersihkan chat menunggu migrasi database (php artisan migrate).']);
+        }
+        $participant->update([
+            'cleared_before_message_id' => (int) ($conversation->messages()->max('id') ?? 0),
+            'unread_count' => 0,
+        ]);
+
+        return redirect()->route('chat.show', $conversation)->with('status', 'Riwayat pesan dibersihkan untuk Anda saja.');
+    }
+
+    private function clearedBeforeId($participant): int
+    {
+        return (int) ($participant?->cleared_before_message_id ?? 0);
     }
 
     public function deleteChat(Request $request, Conversation $conversation): RedirectResponse

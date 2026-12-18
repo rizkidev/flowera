@@ -23,6 +23,9 @@ class ChunkedUploadController extends Controller
         if (! $user) {
             return response()->json(['error' => 'Unauthorized'], 401);
         }
+        if ($denied = $this->sendDeniedReason($conversation, $user)) {
+            return response()->json(['error' => $denied], 403);
+        }
 
         $data = $request->validate([
             'original_name' => ['required', 'string', 'max:255'],
@@ -30,7 +33,9 @@ class ChunkedUploadController extends Controller
             'total_size' => ['required', 'integer', 'min:1'],
             'total_chunks' => ['required', 'integer', 'min:1'],
             'caption' => ['nullable', 'string', 'max:5000'],
-            'reply_to_id' => ['nullable', 'integer', 'exists:messages,id'],
+            'reply_to_id' => ['nullable', 'integer',
+                \Illuminate\Validation\Rule::exists('messages', 'id')
+                    ->where('conversation_id', $conversation->id)],
         ]);
 
         $storageDir = storage_path('app/public');
@@ -108,6 +113,9 @@ class ChunkedUploadController extends Controller
         if (! $user || $user->id !== $upload->user_id) {
             return response()->json(['error' => 'Unauthorized'], 401);
         }
+        if ($denied = $this->sendDeniedReason($conversation, $user)) {
+            return response()->json(['error' => $denied], 403);
+        }
 
         $chunkDir = storage_path("app/chunks/{$uploadId}");
         for ($i = 0; $i < $upload->total_chunks; $i++) {
@@ -148,7 +156,7 @@ class ChunkedUploadController extends Controller
             $user,
             $relativePath,
             $upload->original_name,
-            $upload->mime_type,
+            mime_content_type($finalPath) ?: 'application/octet-stream',
             $actualSize,
             $upload->caption,
             $upload->reply_to_id,
@@ -169,6 +177,9 @@ class ChunkedUploadController extends Controller
         if (! $user || ! $isWorker) {
             return response()->json(['error' => 'Unauthorized'], 401);
         }
+        if ($denied = $this->sendDeniedReason($conversation, $user)) {
+            return response()->json(['error' => $denied], 403);
+        }
 
         $request->validate([
             'file' => ['required', 'file'],
@@ -186,7 +197,7 @@ class ChunkedUploadController extends Controller
             $user,
             "attachments/{$randomName}",
             $file->getClientOriginalName(),
-            $file->getClientMimeType() ?: 'application/octet-stream',
+            mime_content_type("{$attachDir}/{$randomName}") ?: 'application/octet-stream',
             filesize("{$attachDir}/{$randomName}"),
             $request->input('caption'),
             null,
@@ -253,10 +264,10 @@ class ChunkedUploadController extends Controller
         } catch (\Throwable $e) {
         }
 
-        if (! $isWorker) {
+        app()->terminating(function () use ($message, $conversation, $user) {
             MuseWebhook::messageCreated($message, $conversation, $user);
             app(WebPushService::class)->sendNewMessageNotification($conversation, $message, $user);
-        }
+        });
 
         return $formatted;
     }
@@ -272,6 +283,10 @@ class ChunkedUploadController extends Controller
                 return [null, false];
             }
             abort_unless($worker->conversations()->where('conversations.id', $conversation->id)->exists(), 403);
+            abort_unless(
+                $conversation->participants()->where('users.id', $worker->flowera_user_id)->exists(),
+                403
+            );
             $worker->update(['last_seen_at' => now()]);
 
             return [$worker->user, true];
@@ -284,6 +299,25 @@ class ChunkedUploadController extends Controller
         abort_unless($conversation->participants()->where('users.id', $user->id)->exists(), 403);
 
         return [$user, false];
+    }
+
+    private function sendDeniedReason(Conversation $conversation, User $user): ?string
+    {
+        $participant = $conversation->participantRecords()->where('user_id', $user->id)->first();
+        if (! $participant) {
+            return 'Forbidden';
+        }
+        if ($conversation->isGroup() && ! $conversation->members_can_send && $participant->role !== 'admin') {
+            return 'Hanya admin grup yang diizinkan mengirim pesan.';
+        }
+        if (! $conversation->isGroup()) {
+            $other = $conversation->participants()->where('users.id', '!=', $user->id)->first();
+            if ($other && ($user->hasBlocked($other->id) || $other->hasBlocked($user->id))) {
+                return 'Tidak dapat mengirim pesan karena kontak diblokir.';
+            }
+        }
+
+        return null;
     }
 
     private function cleanupExpired(): void

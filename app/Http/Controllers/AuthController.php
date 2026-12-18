@@ -10,6 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 
@@ -113,27 +114,38 @@ class AuthController extends Controller
             'email' => ['required', 'email'],
         ]);
 
+        // Always answer the same way, whether or not the email exists,
+        // so this endpoint cannot be used to enumerate accounts.
         $user = User::where('email', $data['email'])->first();
+        $resetUrl = null;
 
-        if (! $user) {
-            return back()
-                ->withInput()
-                ->withErrors(['email' => 'Email kantor tidak terdaftar di sistem Flow Era.']);
+        if ($user) {
+            $token = Str::random(64);
+
+            DB::table('password_reset_tokens')->updateOrInsert(
+                ['email' => $user->email],
+                ['token' => Hash::make($token), 'created_at' => now()]
+            );
+
+            ActivityLog::record($user, 'meminta tautan reset kata sandi', 'Berlaku 15 menit');
+
+            $resetUrl = route('password.reset', ['token' => $token, 'email' => $user->email]);
+
+            // Actually deliver the link when a real mailer is configured.
+            if (! in_array(config('mail.default'), ['log', 'array', null], true)) {
+                try {
+                    Mail::raw(
+                        "Halo {$user->name},\n\nKlik tautan berikut untuk mengatur ulang kata sandi FlowEra Anda (berlaku 15 menit):\n{$resetUrl}\n\nAbaikan email ini bila Anda tidak memintanya.",
+                        fn ($mail) => $mail->to($user->email)->subject('Reset Kata Sandi FlowEra')
+                    );
+                } catch (\Throwable $e) {
+                    report($e);
+                }
+            }
         }
 
-        $token = Str::random(64);
-
-        DB::table('password_reset_tokens')->updateOrInsert(
-            ['email' => $user->email],
-            ['token' => Hash::make($token), 'created_at' => now()]
-        );
-
-        ActivityLog::record($user, 'meminta tautan reset kata sandi', 'Berlaku 15 menit');
-
-        $resetUrl = route('password.reset', ['token' => $token, 'email' => $user->email]);
-
         return back()->with([
-            'status' => 'Tautan reset kata sandi telah dibuat (berlaku 15 menit).',
+            'status' => 'Bila email terdaftar, tautan reset kata sandi telah dikirim (berlaku 15 menit).',
             'reset_url' => app()->environment('local') ? $resetUrl : null,
         ]);
     }

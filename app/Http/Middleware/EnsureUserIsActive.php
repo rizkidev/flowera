@@ -26,8 +26,20 @@ class EnsureUserIsActive
         }
 
         if ($user) {
-            $user->forceFill(['is_online' => true, 'last_seen_at' => now()])->saveQuietly();
-            app()->setLocale($user->getOrCreateSettings()->language ?? 'id');
+            // Throttle presence writes: at most once per 60s per session,
+            // instead of a DB write + settings query on every request.
+            $now = now()->timestamp;
+            $lastTouch = (int) $request->session()->get('flowera_presence_touched_at', 0);
+            if ($now - $lastTouch >= 60 || ! $user->is_online) {
+                $user->forceFill(['is_online' => true, 'last_seen_at' => now()])->saveQuietly();
+                $request->session()->put('flowera_presence_touched_at', $now);
+            }
+            $locale = $request->session()->get('flowera_locale');
+            if (! is_string($locale) || $locale === '') {
+                $locale = $user->getOrCreateSettings()->language ?? 'id';
+                $request->session()->put('flowera_locale', $locale);
+            }
+            app()->setLocale($locale);
         }
 
         return $next($request);

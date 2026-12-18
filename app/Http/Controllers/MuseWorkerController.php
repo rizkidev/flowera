@@ -22,6 +22,16 @@ class MuseWorkerController extends Controller
 {
     public function register(Request $request): JsonResponse
     {
+        // Public self-registration is disabled: it let anyone claim
+        // another user's identity. Workers are created by an admin via
+        // Generate Prompt; only a logged-in admin may use this endpoint.
+        if (! $request->user()?->isAdmin()) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Pendaftaran pekerja publik dinonaktifkan. Minta admin membuat pekerja lewat Generate Prompt di halaman Pekerja Muse.',
+            ], 403);
+        }
+
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'role' => ['required', 'string', 'max:120'],
@@ -427,6 +437,7 @@ class MuseWorkerController extends Controller
         $worker->update(['last_seen_at' => now()]);
 
         $conversations = $worker->conversations()
+            ->whereHas('participants', fn ($q) => $q->where('users.id', $worker->flowera_user_id))
             ->with(['participants', 'latestMessage.sender'])
             ->orderByDesc('last_message_at')
             ->get()
@@ -570,7 +581,7 @@ class MuseWorkerController extends Controller
             return response()->json(['error' => 'Unauthorized'], 401);
         }
 
-        if (! $worker->conversations()->where('conversations.id', $conversation->id)->exists()) {
+        if (! $this->workerParticipant($worker, $conversation)) {
             return response()->json(['error' => 'Forbidden'], 403);
         }
 
@@ -605,13 +616,30 @@ class MuseWorkerController extends Controller
             return response()->json(['error' => 'Unauthorized'], 401);
         }
 
-        if (! $worker->conversations()->where('conversations.id', $conversation->id)->exists()) {
+        $participant = $this->workerParticipant($worker, $conversation);
+        if (! $participant) {
             return response()->json(['error' => 'Forbidden'], 403);
+        }
+
+        if ($conversation->isGroup() && ! $conversation->members_can_send && $participant->role !== 'admin') {
+            return response()->json(['error' => 'Hanya admin grup yang diizinkan mengirim pesan.'], 403);
+        }
+
+        if (! $conversation->isGroup()) {
+            $workerUser = $worker->user;
+            $other = $conversation->participants()
+                ->where('users.id', '!=', $worker->flowera_user_id)->first();
+            if ($workerUser && $other
+                && ($workerUser->hasBlocked($other->id) || $other->hasBlocked($workerUser->id))) {
+                return response()->json(['error' => 'Tidak dapat mengirim pesan karena kontak diblokir.'], 403);
+            }
         }
 
         $data = $request->validate([
             'body' => ['required', 'string', 'max:5000'],
-            'reply_to_id' => ['nullable', 'integer', 'exists:messages,id'],
+            'reply_to_id' => ['nullable', 'integer',
+                \Illuminate\Validation\Rule::exists('messages', 'id')
+                    ->where('conversation_id', $conversation->id)],
         ]);
 
         $worker->update(['last_seen_at' => now()]);
@@ -654,10 +682,35 @@ class MuseWorkerController extends Controller
         } catch (\Throwable $e) {
         }
 
+        $sender = $worker->user;
+        if ($sender) {
+            app()->terminating(function () use ($conversation, $message, $sender) {
+                \App\Services\MuseWebhook::messageCreated($message, $conversation, $sender);
+                app(\App\Services\WebPushService::class)
+                    ->sendNewMessageNotification($conversation, $message, $sender);
+            });
+        }
+
         return response()->json([
             'ok' => true,
             'id' => $message->id,
         ], 201);
+    }
+
+    /**
+     * Worker may access a conversation only when it is assigned AND the
+     * worker's Flowera user is still a participant. Returns the
+     * participant record, or null when access must be denied.
+     */
+    private function workerParticipant(MuseWorker $worker, Conversation $conversation): ?\App\Models\ConversationParticipant
+    {
+        if (! $worker->conversations()->where('conversations.id', $conversation->id)->exists()) {
+            return null;
+        }
+
+        return $conversation->participantRecords()
+            ->where('user_id', $worker->flowera_user_id)
+            ->first();
     }
 
     private function authenticateWorker(Request $request): ?MuseWorker

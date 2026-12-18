@@ -861,7 +861,9 @@
   window.addEventListener('pageshow', (e) => {
     if (e.persisted) refreshChatList();
   });
-  setInterval(refreshChatList, 4000);
+  // Chat list is updated by Pusher events; poll only as a slow
+  // fallback while Pusher is disconnected.
+  setInterval(() => { if (!window.floweraPusherConnected) refreshChatList(); }, 20000);
 
   // Real-time AJAX Send + Instant Chat Switch + Polling
   @if($activeConversation)
@@ -1000,15 +1002,36 @@
       }
     }
 
+    function showRoomOnMobile() {
+      if (window.innerWidth >= 1024) return;
+      const main = document.getElementById('chat-room-main');
+      main?.classList.remove('hidden');
+      main?.classList.add('fixed', 'inset-0', 'z-40', 'flex');
+      document.querySelector('section')?.classList.add('hidden');
+    }
+    function showListOnMobile() {
+      if (window.innerWidth >= 1024) return;
+      const main = document.getElementById('chat-room-main');
+      main?.classList.add('hidden');
+      main?.classList.remove('fixed', 'inset-0', 'z-40', 'flex');
+      document.querySelector('section')?.classList.remove('hidden');
+    }
+
     window.openConversation = async function (event, convId, url, pushHistory = true) {
-      if (window.innerWidth < 1024) return true;
       if (event) event.preventDefault();
-      if (convId === currentConvId && pushHistory) return false;
+      if (convId === currentConvId && pushHistory) {
+        showRoomOnMobile();
+        return false;
+      }
 
       const cached = convCache.get(convId);
       if (cached && (Date.now() - cached.ts) < 15000) {
         applyConversationData(cached.data, url, pushHistory);
-        fetchConvData(convId).catch(() => {});
+        showRoomOnMobile();
+        window.subscribeConvChannel?.(convId);
+        fetchConvData(convId).then((fresh) => {
+          if (fresh && currentConvId === convId) applyConversationData(fresh, url, false);
+        }).catch(() => {});
         return false;
       }
 
@@ -1018,12 +1041,16 @@
         return false;
       }
       applyConversationData(data, url, pushHistory);
+      showRoomOnMobile();
+      window.subscribeConvChannel?.(convId);
       return false;
     };
 
     window.addEventListener('popstate', (e) => {
       if (e.state?.convId) {
         window.openConversation(null, e.state.convId, `/chat/${e.state.convId}`, false);
+      } else {
+        showListOnMobile();
       }
     });
 
@@ -1295,6 +1322,7 @@
     const pusherKey = @json(config('broadcasting.connections.pusher.key'));
     const pusherCluster = @json(config('broadcasting.connections.pusher.options.cluster', 'ap1'));
     let pusherConnected = false;
+    window.floweraPusherConnected = false;
     let activeConvChannel = null;
     let typingTimer = null;
     let lastTypingSent = 0;
@@ -1323,6 +1351,7 @@
         }
         if (!nowConnected) wasDisconnected = true;
         pusherConnected = nowConnected;
+        window.floweraPusherConnected = nowConnected;
         const badge = document.getElementById('pusher-debug-badge');
         if (badge) {
           badge.textContent = 'WS: ' + states.current;
@@ -1338,6 +1367,16 @@
       const userChannel = pusher.subscribe('private-user.{{ $user->id }}');
       userChannel.bind('message.sent', (data) => {
         const cid = data.conversation_id;
+        // Single broadcast channel: also render into the open room.
+        if (cid === currentConvId && data.message && data.message.sender_id !== {{ $user->id }}) {
+          appendMessage(data.message);
+          lastMsgId = Math.max(lastMsgId, data.message.id);
+          playNotificationChime();
+          fetch(`/chat/${currentConvId}/read`, {
+            method: 'POST',
+            headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+          }).catch(() => {});
+        }
         const item = document.querySelector(`.chat-list-item[data-conv-id="${cid}"]`);
         if (item && data.conversation_preview) {
           const timeEl = item.querySelector('[data-last-time]');
@@ -1369,19 +1408,9 @@
         if (activeConvChannel) {
           pusher.unsubscribe(activeConvChannel.name);
         }
+        // Conversation channel carries typing + read receipts only;
+        // messages arrive once via the per-user channel above.
         activeConvChannel = pusher.subscribe(`private-conversation.${convId}`);
-        activeConvChannel.bind('message.sent', (data) => {
-          if (data.conversation_id !== currentConvId) return;
-          if (data.message && data.message.sender_id !== {{ $user->id }}) {
-            appendMessage(data.message);
-            lastMsgId = Math.max(lastMsgId, data.message.id);
-            playNotificationChime();
-            fetch(`/chat/${currentConvId}/read`, {
-              method: 'POST',
-              headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
-            }).catch(() => {});
-          }
-        });
         activeConvChannel.bind('messages.read', (data) => {
           if (data.conversation_id !== currentConvId) return;
           feed.querySelectorAll('[data-msg-status]').forEach((el) => {
@@ -1494,7 +1523,7 @@
         }
         @endif
       } catch (err) {}
-    }, 4000);
+    }, 15000);
   @endif
 })();
 </script>

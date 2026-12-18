@@ -45,15 +45,14 @@ class MessageSent implements ShouldBroadcastNow
 
     public function broadcastOn(): array
     {
-        $channels = [
-            new PrivateChannel("conversation.{$this->conversationId}"),
-        ];
-
-        foreach ($this->recipientIds as $uid) {
-            $channels[] = new PrivateChannel("user.{$uid}");
-        }
-
-        return $channels;
+        // One channel per recipient user only. The payload carries the
+        // full message + list preview, so clients update both the open
+        // room and the chat list from this single event (previously the
+        // same payload was sent twice: conversation + every user).
+        return array_map(
+            fn (int $uid) => new PrivateChannel("user.{$uid}"),
+            $this->recipientIds
+        );
     }
 
     public function broadcastAs(): string

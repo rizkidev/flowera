@@ -78,9 +78,7 @@ class User extends Authenticatable
     {
         $role = strtolower((string) $this->role);
 
-        return in_array($role, ['founder', 'super_admin', 'admin_divisi', 'admin'], true)
-            || str_contains($role, 'admin')
-            || str_contains($role, 'founder');
+        return in_array($role, ['founder', 'super_admin', 'admin_divisi', 'admin'], true);
     }
 
     public function settings(): HasOne

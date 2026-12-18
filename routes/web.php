@@ -14,31 +14,51 @@ use App\Http\Controllers\TokenTrackerController;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/media/{path}', function (string $path) {
-    $fullPath = storage_path('app/public/' . $path);
-    abort_unless(is_file($fullPath), 404);
+// Attachments & avatars: login required, path must stay inside
+// storage/app/public, message attachments only for conversation
+// participants, MIME sniffed server-side, scriptable types download.
+$servePublicFile = function (\Illuminate\Http\Request $request, string $path) {
+    $base = realpath(storage_path('app/public'));
+    abort_unless($base !== false, 404);
+    $fullPath = realpath($base . DIRECTORY_SEPARATOR . ltrim(str_replace('\\', '/', $path), '/'));
+    abort_unless($fullPath !== false && is_file($fullPath), 404);
+    abort_unless(str_starts_with($fullPath, $base . DIRECTORY_SEPARATOR), 404);
 
-    $dbMime = \App\Models\Message::where('attachment_path', $path)->value('attachment_type');
-    $mime = $dbMime ?: (mime_content_type($fullPath) ?: 'application/octet-stream');
-    $isMedia = str_starts_with($mime, 'image/') || str_starts_with($mime, 'video/') || str_starts_with($mime, 'audio/');
+    $relative = str_replace(DIRECTORY_SEPARATOR, '/', substr($fullPath, strlen($base) + 1));
+    $message = \App\Models\Message::where('attachment_path', $relative)->first();
+    if ($message) {
+        abort_unless(
+            $message->conversation->participants()->where('users.id', $request->user()->id)->exists(),
+            403
+        );
+    } elseif (! str_starts_with($relative, 'avatars/')) {
+        // Unmapped files are not public; avatars are the only shared assets.
+        abort(404);
+    }
+
+    $mime = mime_content_type($fullPath) ?: 'application/octet-stream';
+    $dangerous = in_array($mime, [
+        'image/svg+xml', 'text/html', 'application/xhtml+xml',
+        'text/xml', 'application/xml', 'text/javascript',
+        'application/javascript', 'application/x-httpd-php',
+    ], true);
+    $isMedia = ! $dangerous && (str_starts_with($mime, 'image/')
+        || str_starts_with($mime, 'video/') || str_starts_with($mime, 'audio/'));
+    $headers = [
+        'Content-Type' => $dangerous ? 'application/octet-stream' : $mime,
+        'X-Content-Type-Options' => 'nosniff',
+        'Content-Security-Policy' => "default-src 'none'; sandbox",
+    ];
 
     return $isMedia
-        ? response()->file($fullPath, ['Content-Type' => $mime])
-        : response()->download($fullPath, basename($fullPath), ['Content-Type' => $mime]);
-})->where('path', '.*');
+        ? response()->file($fullPath, $headers)
+        : response()->download($fullPath, basename($fullPath), $headers);
+};
 
-Route::get('/storage/{path}', function (string $path) {
-    $fullPath = storage_path('app/public/' . $path);
-    abort_unless(is_file($fullPath), 404);
-
-    $dbMime = \App\Models\Message::where('attachment_path', $path)->value('attachment_type');
-    $mime = $dbMime ?: (mime_content_type($fullPath) ?: 'application/octet-stream');
-    $isMedia = str_starts_with($mime, 'image/') || str_starts_with($mime, 'video/') || str_starts_with($mime, 'audio/');
-
-    return $isMedia
-        ? response()->file($fullPath, ['Content-Type' => $mime])
-        : response()->download($fullPath, basename($fullPath), ['Content-Type' => $mime]);
-})->where('path', '.*');
+Route::middleware('auth')->group(function () use ($servePublicFile) {
+    Route::get('/media/{path}', $servePublicFile)->where('path', '.*');
+    Route::get('/storage/{path}', $servePublicFile)->where('path', '.*');
+});
 
 Route::get('/', function () {
     return auth()->check()
@@ -48,16 +68,16 @@ Route::get('/', function () {
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
-    Route::post('/login', [AuthController::class, 'login'])->name('login.submit');
+    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1')->name('login.submit');
 
     Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
-    Route::post('/register', [AuthController::class, 'register'])->name('register.submit');
+    Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:5,1')->name('register.submit');
 
     Route::get('/forgot-password', [AuthController::class, 'showForgotPassword'])->name('password.request');
-    Route::post('/forgot-password', [AuthController::class, 'sendResetLink'])->name('password.email');
+    Route::post('/forgot-password', [AuthController::class, 'sendResetLink'])->middleware('throttle:5,1')->name('password.email');
 
     Route::get('/reset-password/{token}', [AuthController::class, 'showResetPassword'])->name('password.reset');
-    Route::post('/reset-password', [AuthController::class, 'resetPassword'])->name('password.update');
+    Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:10,1')->name('password.update');
 });
 
 Route::post('/api/token-tracker/report', [TokenTrackerController::class, 'report'])

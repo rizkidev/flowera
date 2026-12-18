@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class UserSetting extends Model
 {
+    protected $hidden = ['two_factor_pin'];
+
     protected $fillable = [
         'user_id',
         'security_notifications',

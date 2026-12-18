@@ -17,6 +17,7 @@ class ConversationParticipant extends Model
         'unread_count',
         'last_read_at',
         'joined_at',
+        'cleared_before_message_id',
     ];
 
     protected function casts(): array
@@ -27,6 +28,7 @@ class ConversationParticipant extends Model
             'is_favorite' => 'boolean',
             'last_read_at' => 'datetime',
             'joined_at' => 'datetime',
+            'cleared_before_message_id' => 'integer',
         ];
     }
 

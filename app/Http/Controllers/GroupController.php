@@ -165,6 +165,7 @@ class GroupController extends Controller
         abort_unless($actor->role === 'admin' || $request->user()->isAdmin(), 403);
 
         $conversation->participants()->detach($member->id);
+        $this->revokeWorkerAssignment($conversation, $member->id);
 
         return back()->with('status', "{$member->name} telah dikeluarkan dari grup.");
     }
@@ -173,8 +174,17 @@ class GroupController extends Controller
     {
         abort_unless($conversation->isGroup(), 404);
         $conversation->participants()->detach($request->user()->id);
+        $this->revokeWorkerAssignment($conversation, $request->user()->id);
 
         return redirect()->route('chat.index')->with('status', "Anda telah keluar dari grup {$conversation->name}.");
+    }
+
+    private function revokeWorkerAssignment(Conversation $conversation, int $userId): void
+    {
+        // A Muse worker removed from (or leaving) a group loses its
+        // task assignment for that conversation immediately.
+        \App\Models\MuseWorker::where('flowera_user_id', $userId)->get()
+            ->each(fn ($worker) => $worker->allConversations()->detach($conversation->id));
     }
 
     public function report(Request $request, Conversation $conversation): RedirectResponse
