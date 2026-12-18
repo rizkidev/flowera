@@ -35,31 +35,39 @@
       <div class="p-gutter-lg rounded-xl bg-error-container text-on-error-container border border-error/30">{{ $errors->first() }}</div>
     @endif
 
-    @if(($pairingPrompt ?? null))
-      <div class="p-gutter-lg rounded-xl bg-info-container text-on-info-container border border-info/30 flex flex-col gap-2">
-        <div class="flex items-center justify-between gap-2">
-          <span class="font-semibold">Prompt Siap Salin (Bersih Tanpa API Key / Token)</span>
-          <button type="button" onclick="navigator.clipboard?.writeText(document.getElementById('pairing-prompt-box').value); this.textContent='Prompt Disalin!';"
-                  class="px-gutter-md py-1.5 rounded-full bg-info text-on-info text-label-md cursor-pointer shrink-0">Salin Prompt</button>
-        </div>
-        <textarea id="pairing-prompt-box" rows="8" readonly class="w-full p-3 rounded-lg bg-white/85 text-black font-mono text-body-sm border border-info/20">{{ ($pairingPrompt ?? null) }}</textarea>
-      </div>
-    @endif
-
-    @if(($newWorkerToken ?? null))
-      <div class="p-gutter-lg rounded-xl bg-success-container text-on-success-container border border-success/30 flex flex-col gap-2">
+    {{-- Hasil rekrutmen: API key sekali tampil DULUAN (langkah 1), prompt
+         bersih tanpa key sesudahnya (langkah 2). Panel ini dipulihkan dari
+         sessionStorage perangkat admin bila pindah halaman dalam sesi yang
+         sama, dan hanya hilang bila ditutup secara sadar. API key mentah
+         tidak pernah disimpan di database/log. --}}
+    <section id="recruitment-result" @if(!($newWorkerToken ?? null) && !($pairingPrompt ?? null)) hidden @endif
+             data-worker-name="{{ $newWorkerName ?? '' }}"
+             class="p-gutter-lg rounded-xl bg-success-container text-on-success-container border-2 border-success/50 flex flex-col gap-gutter-md">
+      <div class="flex items-start justify-between gap-2">
         <div class="flex items-center gap-2 font-semibold">
-          <span class="material-symbols-outlined text-[20px]">key</span>
-          <span>Token Laporan untuk {{ $newWorkerName }} (Tampil Sekali Saja!)</span>
+          <span class="material-symbols-outlined text-[22px]">how_to_reg</span>
+          <span>Hasil Rekrutmen<span id="recruitment-worker-name">@if($newWorkerName ?? null) — {{ $newWorkerName }}@endif</span></span>
         </div>
-        <p class="text-body-sm">Masukkan token ini sendiri ke kartu penyimpanan aman di akun Muse pekerja (jangan kirim lewat chat). Setelah halaman ini ditutup, token tidak dapat dilihat lagi.</p>
-        <div class="flex items-center gap-2">
-          <code id="once-token" class="flex-1 px-3 py-2 rounded-lg bg-white/80 text-black font-mono text-body-sm break-all select-all">{{ ($newWorkerToken ?? null) }}</code>
-          <button type="button" onclick="navigator.clipboard?.writeText(document.getElementById('once-token').textContent); this.textContent='Disalin!';"
-                  class="px-gutter-md py-2 rounded-full bg-success text-on-success text-label-md cursor-pointer shrink-0">Salin</button>
-        </div>
+        <button type="button" id="recruitment-close"
+                class="px-gutter-md py-1.5 rounded-full bg-light-surface-container text-light-on-surface text-label-md cursor-pointer shrink-0">Tutup</button>
       </div>
-    @endif
+
+      <div id="recruitment-key-block" @if(!($newWorkerToken ?? null)) hidden @endif class="flex flex-col gap-2">
+        <p class="font-semibold">1. API Key (Tampil Sekali Saja!)</p>
+        <p class="text-body-sm">API key ini hanya tampil sekali. Masukkan ke kartu penyimpanan aman akun Muse baru, jangan kirim lewat chat. Panel ini tetap tampil selama sesi ini sampai Bapak menutupnya; setelah ditutup, API key tidak dapat dilihat lagi dan harus generate ulang.</p>
+        <code id="once-api-key" class="px-3 py-3 rounded-lg bg-white/90 text-black font-mono text-body-md break-all select-all">{{ $newWorkerToken ?? '' }}</code>
+        <button type="button" id="copy-api-key"
+                class="self-start px-gutter-lg py-2.5 rounded-full bg-success text-on-success text-label-lg font-semibold cursor-pointer">Salin API Key</button>
+      </div>
+
+      <div id="recruitment-prompt-block" @if(!($pairingPrompt ?? null)) hidden @endif class="flex flex-col gap-2">
+        <p class="font-semibold">2. Prompt Rekrutmen (Bahasa Inggris, Bersih Tanpa API Key)</p>
+        <p class="text-body-sm">Tempel prompt ini ke akun Muse baru. API key tidak ada di dalam prompt; masukkan API key di atas lewat kartu penyimpanan amannya.</p>
+        <textarea id="pairing-prompt-box" rows="8" readonly class="w-full p-3 rounded-lg bg-white/85 text-black font-mono text-body-sm border border-success/20">{{ $pairingPrompt ?? '' }}</textarea>
+        <button type="button" id="copy-prompt"
+                class="self-start px-gutter-lg py-2.5 rounded-full bg-info text-on-info text-label-lg font-semibold cursor-pointer">Salin Prompt</button>
+      </div>
+    </section>
 
     <div class="w-full overflow-x-auto rounded-lg border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container">
       <table class="w-full text-left border-collapse">
@@ -215,4 +223,82 @@
     <button type="submit" class="px-gutter-xl py-gutter-sm rounded-full bg-light-primary text-light-on-primary text-label-lg cursor-pointer">Generate Prompt &amp; API Key</button>
   </form>
 </div>
+
+<script data-spa-exec>
+(function () {
+  var panel = document.getElementById('recruitment-result');
+  if (!panel) return;
+  var keyEl = document.getElementById('once-api-key');
+  var promptEl = document.getElementById('pairing-prompt-box');
+  var keyBlock = document.getElementById('recruitment-key-block');
+  var promptBlock = document.getElementById('recruitment-prompt-block');
+  var nameEl = document.getElementById('recruitment-worker-name');
+  // Session-scoped only (tab session), per admin user; never sent back to
+  // the server and never written to localStorage/database/logs.
+  var STORAGE_KEY = 'flowera_recruitment_once_{{ auth()->id() }}';
+
+  function show(name, key, prompt) {
+    if (name) nameEl.textContent = ' — ' + name;
+    if (key) { keyEl.textContent = key; keyBlock.hidden = false; }
+    if (prompt) { promptEl.value = prompt; promptBlock.hidden = false; }
+    panel.hidden = false;
+  }
+
+  var serverKey = (keyEl.textContent || '').trim();
+  var serverPrompt = promptEl.value || '';
+  if (serverKey || serverPrompt) {
+    // Fresh result from Generate/approve/enable/regenerate: keep it visible
+    // for this session until the admin consciously closes the panel, even
+    // if they navigate away (SPA or full load) and come back.
+    try {
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({
+        name: panel.dataset.workerName || '',
+        key: serverKey,
+        prompt: serverPrompt
+      }));
+    } catch (e) {}
+    panel.scrollIntoView({ block: 'start' });
+  } else {
+    try {
+      var saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || 'null');
+      if (saved && (saved.key || saved.prompt)) show(saved.name, saved.key, saved.prompt);
+    } catch (e) {}
+  }
+
+  function copyText(text, btn, doneLabel) {
+    var done = function () {
+      var old = btn.textContent;
+      btn.textContent = doneLabel;
+      setTimeout(function () { btn.textContent = old; }, 2000);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(function () { fallback(); });
+    } else { fallback(); }
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); done(); } catch (e) {}
+      ta.remove();
+    }
+  }
+
+  document.getElementById('copy-api-key').addEventListener('click', function () {
+    copyText((keyEl.textContent || '').trim(), this, 'API Key Disalin!');
+  });
+  document.getElementById('copy-prompt').addEventListener('click', function () {
+    copyText(promptEl.value || '', this, 'Prompt Disalin!');
+  });
+  document.getElementById('recruitment-close').addEventListener('click', function () {
+    if (!confirm('Tutup panel hasil rekrutmen? API key tidak dapat dilihat lagi setelah ditutup dan harus generate ulang bila belum dimasukkan ke kartu penyimpanan aman akun Muse baru.')) return;
+    try { sessionStorage.removeItem(STORAGE_KEY); } catch (e) {}
+    keyEl.textContent = '';
+    promptEl.value = '';
+    panel.hidden = true;
+  });
+})();
+</script>
 @endsection

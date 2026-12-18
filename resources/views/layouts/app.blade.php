@@ -647,6 +647,10 @@
           Object.keys(localStorage).forEach((k) => {
             if (k.startsWith('flowera_bootstrap_v1_')) localStorage.removeItem(k);
           });
+          // One-time recruitment API key must not survive logout.
+          Object.keys(sessionStorage).forEach((k) => {
+            if (k.startsWith('flowera_recruitment_once_')) sessionStorage.removeItem(k);
+          });
           spaCache.clear();
         }
       }, true);
