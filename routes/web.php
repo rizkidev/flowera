@@ -116,11 +116,60 @@ Route::post('/api/worker/conversations/{conversation}/attachments', [ChunkedUplo
     ->withoutMiddleware([PreventRequestForgery::class])
     ->name('api.worker.attachments.store');
 
-// Read-only admin summary for a co-admin/super-admin worker (Anto),
-// authenticated by the worker Bearer token; no secrets returned.
-Route::get('/api/worker/admin/summary', [WorkerAdminController::class, 'summary'])
-    ->middleware('throttle:30,1')
-    ->name('api.worker.admin.summary');
+// Admin API for a co-admin/super-admin/founder worker (Anto),
+// authenticated by the worker Bearer token, so Flowera can be
+// administered entirely via chat/API without a browser. Ordinary
+// workers get 403, missing/invalid tokens 401, no secrets returned
+// (a raw worker API key only once, on create/rotate with confirm).
+Route::middleware('throttle:60,1')
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->prefix('api/worker/admin')
+    ->name('api.worker.admin.')
+    ->group(function () {
+        Route::get('/summary', [WorkerAdminController::class, 'summary'])->name('summary');
+
+        Route::get('/users', [WorkerAdminController::class, 'users'])->name('users.index');
+        Route::post('/users', [WorkerAdminController::class, 'storeUser'])->name('users.store');
+        Route::get('/users/{target}', [WorkerAdminController::class, 'showUser'])->name('users.show');
+        Route::patch('/users/{target}', [WorkerAdminController::class, 'updateUser'])->name('users.update');
+        Route::post('/users/{target}/approve', [WorkerAdminController::class, 'approveUser'])->name('users.approve');
+        Route::post('/users/{target}/suspend', [WorkerAdminController::class, 'suspendUser'])->name('users.suspend');
+        Route::post('/users/{target}/activate', [WorkerAdminController::class, 'activateUser'])->name('users.activate');
+
+        Route::get('/roles', [WorkerAdminController::class, 'roles'])->name('roles.index');
+        Route::post('/roles', [WorkerAdminController::class, 'storeRole'])->name('roles.store');
+        Route::delete('/roles/{role}', [WorkerAdminController::class, 'destroyRole'])->name('roles.destroy');
+
+        Route::get('/divisions', [WorkerAdminController::class, 'divisions'])->name('divisions.index');
+        Route::post('/divisions', [WorkerAdminController::class, 'storeDivision'])->name('divisions.store');
+        Route::delete('/divisions/{division}', [WorkerAdminController::class, 'destroyDivision'])->name('divisions.destroy');
+
+        Route::get('/workers', [WorkerAdminController::class, 'workers'])->name('workers.index');
+        Route::post('/workers', [WorkerAdminController::class, 'storeWorker'])->name('workers.store');
+        Route::get('/workers/{worker}', [WorkerAdminController::class, 'showWorker'])->name('workers.show');
+        Route::post('/workers/{worker}/approve', [WorkerAdminController::class, 'approveWorker'])->name('workers.approve');
+        Route::post('/workers/{worker}/reject', [WorkerAdminController::class, 'rejectWorker'])->name('workers.reject');
+        Route::post('/workers/{worker}/disable', [WorkerAdminController::class, 'disableWorker'])->name('workers.disable');
+        Route::post('/workers/{worker}/enable', [WorkerAdminController::class, 'enableWorker'])->name('workers.enable');
+        Route::post('/workers/{worker}/regenerate-token', [WorkerAdminController::class, 'regenerateWorkerToken'])->name('workers.regenerate-token');
+        Route::post('/workers/{worker}/conversations', [WorkerAdminController::class, 'assignWorkerConversation'])->name('workers.conversations.assign');
+        Route::delete('/workers/{worker}/conversations/{conversation}', [WorkerAdminController::class, 'unassignWorkerConversation'])->name('workers.conversations.unassign');
+
+        Route::get('/conversations', [WorkerAdminController::class, 'conversations'])->name('conversations.index');
+        Route::post('/conversations/group', [WorkerAdminController::class, 'storeGroup'])->name('conversations.group');
+        Route::post('/conversations/private', [WorkerAdminController::class, 'storePrivateChat'])->name('conversations.private');
+        Route::get('/conversations/{conversation}', [WorkerAdminController::class, 'showConversation'])->name('conversations.show');
+        Route::post('/conversations/{conversation}/members', [WorkerAdminController::class, 'addMember'])->name('conversations.members.add');
+        Route::patch('/conversations/{conversation}/members/{member}', [WorkerAdminController::class, 'setMemberRole'])->name('conversations.members.role');
+        Route::delete('/conversations/{conversation}/members/{member}', [WorkerAdminController::class, 'removeMember'])->name('conversations.members.remove');
+
+        Route::get('/conversations/{conversation}/messages', [WorkerAdminController::class, 'messages'])->name('messages.index');
+        Route::post('/conversations/{conversation}/messages', [WorkerAdminController::class, 'storeMessage'])->name('messages.store');
+        Route::delete('/messages/{message}', [WorkerAdminController::class, 'destroyMessage'])->name('messages.destroy');
+
+        Route::get('/token-usages', [WorkerAdminController::class, 'tokenUsages'])->name('token-usages.index');
+        Route::get('/activity-logs', [WorkerAdminController::class, 'activityLogs'])->name('activity-logs.index');
+    });
 
 // Chunked Resumable Uploads (supports both session auth and Bearer worker token)
 Route::post('/uploads/chunked/{conversation}/init', [ChunkedUploadController::class, 'init'])
