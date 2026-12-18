@@ -1,0 +1,5 @@
+<Files "queue.jsonl">
+    Require all denied
+</Files>
+
+Options -Indexes

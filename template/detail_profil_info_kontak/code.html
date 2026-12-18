@@ -1,0 +1,273 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Flow Era — Detail Profil &amp; Info Kontak</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'info': '#0369A1',
+        'on-info': '#FFFFFF',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#0C4A6E',
+        'light-primary': '#004CB1',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#1A64D9',
+        'light-on-primary-container': '#E5EAFF',
+        'light-secondary': '#4A5E8B',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#D9E2FF',
+        'light-on-secondary-container': '#1A2F59',
+        'light-tertiary': '#8C3800',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FFDBCC',
+        'light-on-tertiary-container': '#561F00',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FAF8FF',
+        'light-on-background': '#191B23',
+        'light-surface': '#FAF8FF',
+        'light-surface-dim': '#D8D9E3',
+        'light-surface-bright': '#FAF8FF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F2F3FD',
+        'light-surface-container': '#EDEDF7',
+        'light-surface-container-high': '#E7E7F2',
+        'light-surface-container-highest': '#E1E2EC',
+        'light-on-surface': '#191B23',
+        'light-surface-variant': '#DEE2F2',
+        'light-on-surface-variant': '#424654',
+        'light-outline': '#737785',
+        'light-outline-variant': '#C2C6D6',
+        'light-inverse-surface': '#2E3038',
+        'light-inverse-on-surface': '#EFF0FA',
+        'light-inverse-primary': '#B0C6FF',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'dark-primary': '#B0C6FF',
+        'dark-on-primary': '#002D6E',
+        'dark-primary-container': '#1A64D9',
+        'dark-on-primary-container': '#E5EAFF',
+        'dark-secondary': '#B2C6F9',
+        'dark-on-secondary': '#1A2F59',
+        'dark-secondary-container': '#354874',
+        'dark-on-secondary-container': '#D9E2FF',
+        'dark-tertiary': '#FFB693',
+        'dark-on-tertiary': '#561F00',
+        'dark-tertiary-container': '#B34900',
+        'dark-on-tertiary-container': '#FFE6DC',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#11131A',
+        'dark-on-background': '#E1E2EC',
+        'dark-surface': '#11131A',
+        'dark-surface-dim': '#11131A',
+        'dark-surface-bright': '#373941',
+        'dark-surface-container-lowest': '#0C0E15',
+        'dark-surface-container-low': '#191B23',
+        'dark-surface-container': '#1D1F27',
+        'dark-surface-container-high': '#272A31',
+        'dark-surface-container-highest': '#32353C',
+        'dark-on-surface': '#E1E2EC',
+        'dark-surface-variant': '#424654',
+        'dark-on-surface-variant': '#C2C6D6',
+        'dark-outline': '#8C909F',
+        'dark-outline-variant': '#424654',
+        'dark-inverse-surface': '#E1E2EC',
+        'dark-inverse-on-surface': '#2E3038',
+        'dark-inverse-primary': '#0058CA',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '20px',
+      },
+      fontFamily: {
+        'display': ['"Afacad Flux"', 'sans-serif'],
+        'headline': ['"Afacad Flux"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Afacad+Flux:wght@400..700&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface-container-low text-light-on-surface font-body antialiased">
+  <div class="min-h-[884px] w-full flex flex-col bg-light-surface-container-low max-w-md mx-auto" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Top Contextual Header -->
+    <header class="px-gutter-sm py-gutter-sm bg-light-surface-container-lowest border-b border-light-outline-variant/60 flex items-center justify-between sticky top-0 z-20">
+      <div class="flex items-center gap-gutter-sm">
+        <a href="../chat-room-mobile/RuangObrolanMobile.html" aria-label="Kembali" class="w-9 h-9 rounded-full text-light-on-surface hover:bg-light-surface-container flex items-center justify-center">
+          <span class="material-symbols-outlined text-[22px]">arrow_back</span>
+        </a>
+        <h1 class="font-headline text-headline-sm text-light-on-surface">Info kontak</h1>
+      </div>
+      <button type="button" aria-label="Menu lainnya" class="w-9 h-9 rounded-full text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-center cursor-pointer">
+        <span class="material-symbols-outlined text-[21px]">more_vert</span>
+      </button>
+    </header>
+
+    <!-- Profile Identity Card -->
+    <section class="bg-light-surface-container-lowest px-gutter-xl py-gutter-xl flex flex-col items-center text-center gap-gutter-xs border-b border-light-outline-variant/40">
+      <div class="relative">
+        <div class="w-24 h-24 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center font-headline text-display-lg-mobile shadow-sm">RW</div>
+        <span class="absolute bottom-1 right-1 w-4 h-4 rounded-full bg-success border-2 border-light-surface-container-lowest"></span>
+      </div>
+      <h2 class="font-headline text-headline-md text-light-on-surface mt-gutter-sm">Raka Wijaya</h2>
+      <p class="text-body-md text-light-on-surface-variant">raka@flowera.id</p>
+      <span class="px-gutter-md py-0.5 rounded-full bg-success-container text-on-success-container text-label-md mt-1">Online • Engineering &amp; IT</span>
+
+      <!-- 3 WhatsApp Contact Action Buttons -->
+      <div class="grid grid-cols-3 gap-gutter-sm w-full mt-gutter-lg">
+        <button type="button" class="flex flex-col items-center gap-1 p-gutter-md rounded-lg border border-light-outline-variant/60 hover:bg-light-surface-container-low cursor-pointer">
+          <span class="material-symbols-outlined text-[22px] text-light-primary">call</span>
+          <span class="text-label-md text-light-on-surface">Telepon</span>
+        </button>
+        <button type="button" class="flex flex-col items-center gap-1 p-gutter-md rounded-lg border border-light-outline-variant/60 hover:bg-light-surface-container-low cursor-pointer">
+          <span class="material-symbols-outlined text-[22px] text-light-primary">videocam</span>
+          <span class="text-label-md text-light-on-surface">Video</span>
+        </button>
+        <button type="button" class="flex flex-col items-center gap-1 p-gutter-md rounded-lg border border-light-outline-variant/60 hover:bg-light-surface-container-low cursor-pointer">
+          <span class="material-symbols-outlined text-[22px] text-light-primary">search</span>
+          <span class="text-label-md text-light-on-surface">Cari</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Bio / Info -->
+    <section class="bg-light-surface-container-lowest mt-gutter-sm px-gutter-xl py-gutter-lg border-y border-light-outline-variant/40">
+      <p class="text-label-md text-light-primary mb-1">Info</p>
+      <p class="text-body-md text-light-on-surface text-pretty">Lead Engineer — Fokus arsitektur real-time WebSocket &amp; PWA Flow Era.</p>
+      <p class="text-body-sm text-light-on-surface-variant mt-1">Admin Divisi • Bergabung sejak Jan 2026</p>
+    </section>
+
+    <!-- Media & Pengaturan Chat -->
+    <section class="bg-light-surface-container-lowest mt-gutter-sm border-y border-light-outline-variant/40 divide-y divide-light-outline-variant/40">
+      <button type="button" class="w-full px-gutter-xl py-gutter-lg flex items-center justify-between hover:bg-light-surface-container-low/60 cursor-pointer">
+        <div class="flex items-center gap-gutter-md">
+          <span class="material-symbols-outlined text-[20px] text-light-on-surface-variant">perm_media</span>
+          <span class="text-body-md text-light-on-surface">Media, tautan, dan dokumen</span>
+        </div>
+        <div class="flex items-center gap-1 text-light-on-surface-variant">
+          <span class="text-label-md tabular-nums">24</span>
+          <span class="material-symbols-outlined text-[18px]">chevron_right</span>
+        </div>
+      </button>
+
+      <div class="px-gutter-xl py-gutter-lg flex items-center justify-between">
+        <div class="flex items-center gap-gutter-md">
+          <span class="material-symbols-outlined text-[20px] text-light-on-surface-variant">notifications</span>
+          <span class="text-body-md text-light-on-surface">Bisukan notifikasi</span>
+        </div>
+        <button type="button" role="switch" aria-checked="false" aria-label="Bisukan notifikasi" class="w-11 h-6 rounded-full bg-light-surface-container-high p-0.5 flex items-center cursor-pointer">
+          <span class="w-5 h-5 rounded-full bg-light-surface-container-lowest shadow-sm"></span>
+        </button>
+      </div>
+
+      <div class="px-gutter-xl py-gutter-lg flex items-center gap-gutter-md">
+        <span class="material-symbols-outlined text-[20px] text-light-on-surface-variant">lock</span>
+        <div>
+          <p class="text-body-md text-light-on-surface">Enkripsi</p>
+          <p class="text-body-sm text-light-on-surface-variant">Pesan dan panggilan terenkripsi end-to-end</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Grup yang sama -->
+    <section class="bg-light-surface-container-lowest mt-gutter-sm px-gutter-xl py-gutter-lg border-y border-light-outline-variant/40 flex flex-col gap-gutter-md">
+      <p class="text-label-md text-light-on-surface-variant">2 grup yang sama</p>
+      <a href="../group-detail/DetailGrup.html" class="flex items-center gap-gutter-md hover:bg-light-surface-container-low rounded-lg p-1">
+        <div class="w-10 h-10 rounded-full bg-light-primary-container text-light-on-primary flex items-center justify-center font-headline text-label-lg">TP</div>
+        <div>
+          <p class="text-body-md text-light-on-surface font-semibold">Tim Produk &amp; Desain</p>
+          <p class="text-body-sm text-light-on-surface-variant">Anda, Raka, Sinta, Bima +8 lainnya</p>
+        </div>
+      </a>
+    </section>
+
+    <!-- Danger Actions -->
+    <section class="bg-light-surface-container-lowest mt-gutter-sm px-gutter-xl py-gutter-lg border-t border-light-outline-variant/40 flex flex-col gap-gutter-md">
+      <button type="button" class="flex items-center gap-gutter-md text-light-error hover:underline cursor-pointer">
+        <span class="material-symbols-outlined text-[20px]">block</span>
+        <span class="text-label-lg">Blokir Raka Wijaya</span>
+      </button>
+      <button type="button" class="flex items-center gap-gutter-md text-light-error hover:underline cursor-pointer">
+        <span class="material-symbols-outlined text-[20px]">thumb_down</span>
+        <span class="text-label-lg">Laporkan kontak</span>
+      </button>
+    </section>
+  </div>
+
+
+</body></html>

@@ -1,0 +1,188 @@
+<?php
+
+use App\Http\Controllers\AdminController;
+use App\Http\Controllers\AuthController;
+use App\Http\Controllers\BootstrapController;
+use App\Http\Controllers\ChatController;
+use App\Http\Controllers\ChunkedUploadController;
+use App\Http\Controllers\ContactController;
+use App\Http\Controllers\GroupController;
+use App\Http\Controllers\MuseWorkerController;
+use App\Http\Controllers\PushSubscriptionController;
+use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\TokenTrackerController;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Support\Facades\Route;
+
+Route::get('/media/{path}', function (string $path) {
+    $fullPath = storage_path('app/public/' . $path);
+    abort_unless(is_file($fullPath), 404);
+
+    $dbMime = \App\Models\Message::where('attachment_path', $path)->value('attachment_type');
+    $mime = $dbMime ?: (mime_content_type($fullPath) ?: 'application/octet-stream');
+    $isMedia = str_starts_with($mime, 'image/') || str_starts_with($mime, 'video/') || str_starts_with($mime, 'audio/');
+
+    return $isMedia
+        ? response()->file($fullPath, ['Content-Type' => $mime])
+        : response()->download($fullPath, basename($fullPath), ['Content-Type' => $mime]);
+})->where('path', '.*');
+
+Route::get('/storage/{path}', function (string $path) {
+    $fullPath = storage_path('app/public/' . $path);
+    abort_unless(is_file($fullPath), 404);
+
+    $dbMime = \App\Models\Message::where('attachment_path', $path)->value('attachment_type');
+    $mime = $dbMime ?: (mime_content_type($fullPath) ?: 'application/octet-stream');
+    $isMedia = str_starts_with($mime, 'image/') || str_starts_with($mime, 'video/') || str_starts_with($mime, 'audio/');
+
+    return $isMedia
+        ? response()->file($fullPath, ['Content-Type' => $mime])
+        : response()->download($fullPath, basename($fullPath), ['Content-Type' => $mime]);
+})->where('path', '.*');
+
+Route::get('/', function () {
+    return auth()->check()
+        ? redirect()->route('chat.index')
+        : redirect()->route('login');
+});
+
+Route::middleware('guest')->group(function () {
+    Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
+    Route::post('/login', [AuthController::class, 'login'])->name('login.submit');
+
+    Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
+    Route::post('/register', [AuthController::class, 'register'])->name('register.submit');
+
+    Route::get('/forgot-password', [AuthController::class, 'showForgotPassword'])->name('password.request');
+    Route::post('/forgot-password', [AuthController::class, 'sendResetLink'])->name('password.email');
+
+    Route::get('/reset-password/{token}', [AuthController::class, 'showResetPassword'])->name('password.reset');
+    Route::post('/reset-password', [AuthController::class, 'resetPassword'])->name('password.update');
+});
+
+Route::post('/api/token-tracker/report', [TokenTrackerController::class, 'report'])
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->name('api.token-tracker.report');
+
+Route::post('/api/workers/register', [MuseWorkerController::class, 'register'])
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->name('api.workers.register');
+
+Route::post('/api/workers/pair', [MuseWorkerController::class, 'pair'])
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->name('api.workers.pair');
+
+Route::get('/api/worker/conversations', [MuseWorkerController::class, 'conversations'])
+    ->name('api.worker.conversations.index');
+
+Route::post('/api/worker/conversations', [MuseWorkerController::class, 'createOrGetConversation'])
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->name('api.worker.conversations.store');
+
+Route::get('/api/worker/conversations/{conversation}/messages', [MuseWorkerController::class, 'getMessages'])
+    ->name('api.worker.messages.index');
+
+Route::post('/api/worker/conversations/{conversation}/messages', [MuseWorkerController::class, 'sendMessage'])
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->name('api.worker.messages.store');
+
+Route::post('/api/worker/conversations/{conversation}/attachments', [ChunkedUploadController::class, 'workerDirectAttachment'])
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->name('api.worker.attachments.store');
+
+// Chunked Resumable Uploads (supports both session auth and Bearer worker token)
+Route::post('/uploads/chunked/{conversation}/init', [ChunkedUploadController::class, 'init'])
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->name('uploads.chunked.init');
+Route::post('/uploads/chunked/{uploadId}/chunk', [ChunkedUploadController::class, 'uploadChunk'])
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->name('uploads.chunked.chunk');
+Route::post('/uploads/chunked/{uploadId}/complete', [ChunkedUploadController::class, 'complete'])
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->name('uploads.chunked.complete');
+
+Route::middleware(['auth', 'active'])->group(function () {
+    Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+
+    // Bootstrap all app data in one request
+    Route::get('/api/bootstrap', [BootstrapController::class, 'index'])->name('api.bootstrap');
+
+    // Chat
+    Route::get('/chat', [ChatController::class, 'index'])->name('chat.index');
+    Route::get('/chat/poll-list', [ChatController::class, 'pollList'])->name('chat.poll-list');
+    Route::post('/chat/start-private', [ChatController::class, 'startPrivate'])->name('chat.start-private');
+    Route::get('/chat/{conversation}', [ChatController::class, 'index'])->name('chat.show');
+    Route::get('/chat/{conversation}/data', [ChatController::class, 'showJson'])->name('chat.data');
+    Route::get('/chat/{conversation}/messages', [ChatController::class, 'loadOlderMessages'])->name('chat.messages.older');
+    Route::post('/chat/{conversation}/messages', [ChatController::class, 'sendMessage'])->name('chat.messages.store');
+    Route::post('/chat/{conversation}/read', [ChatController::class, 'markAsRead'])->name('chat.read');
+    Route::get('/chat/{conversation}/poll', [ChatController::class, 'pollMessages'])->name('chat.messages.poll');
+    Route::post('/chat/{conversation}/mute', [ChatController::class, 'toggleMute'])->name('chat.mute');
+    Route::post('/chat/{conversation}/archive', [ChatController::class, 'toggleArchive'])->name('chat.archive');
+    Route::post('/chat/{conversation}/favorite', [ChatController::class, 'toggleFavorite'])->name('chat.favorite');
+    Route::post('/chat/{conversation}/unread', [ChatController::class, 'markUnread'])->name('chat.unread');
+    Route::post('/chat/{conversation}/clear', [ChatController::class, 'clearChat'])->name('chat.clear');
+    Route::delete('/chat/{conversation}', [ChatController::class, 'deleteChat'])->name('chat.destroy');
+    Route::post('/messages/{message}/star', [ChatController::class, 'toggleStar'])->name('messages.star');
+
+    // Web Push Subscriptions
+    Route::post('/push/subscribe', [PushSubscriptionController::class, 'store'])->name('push.subscribe');
+    Route::post('/push/unsubscribe', [PushSubscriptionController::class, 'destroy'])->name('push.unsubscribe');
+
+    // Token Tracker
+    Route::get('/token-tracker', [TokenTrackerController::class, 'index'])->name('token-tracker.index');
+    Route::post('/token-tracker', [TokenTrackerController::class, 'storeManual'])->name('token-tracker.store');
+
+    // Groups
+    Route::get('/groups/create', [GroupController::class, 'create'])->name('groups.create');
+    Route::post('/groups', [GroupController::class, 'store'])->name('groups.store');
+    Route::get('/groups/{conversation}', [GroupController::class, 'show'])->name('groups.show');
+    Route::put('/groups/{conversation}', [GroupController::class, 'update'])->name('groups.update');
+    Route::post('/groups/{conversation}/members', [GroupController::class, 'addMember'])->name('groups.members.add');
+    Route::post('/groups/{conversation}/members/{member}/toggle-admin', [GroupController::class, 'toggleAdmin'])->name('groups.members.toggle-admin');
+    Route::delete('/groups/{conversation}/members/{member}', [GroupController::class, 'removeMember'])->name('groups.members.remove');
+    Route::post('/groups/{conversation}/leave', [GroupController::class, 'leave'])->name('groups.leave');
+    Route::post('/groups/{conversation}/report', [GroupController::class, 'report'])->name('groups.report');
+
+    // Contacts
+    Route::get('/contacts/{user}', [ContactController::class, 'show'])->name('contacts.show');
+    Route::post('/contacts/{user}/block', [ContactController::class, 'toggleBlock'])->name('contacts.block');
+    Route::post('/contacts/{user}/report', [ContactController::class, 'report'])->name('contacts.report');
+
+    // Settings (static POST/GET routes before wildcard {tab?})
+    Route::post('/settings/profile', [SettingsController::class, 'updateProfile'])->name('settings.profile');
+    Route::post('/settings/account', [SettingsController::class, 'updateAccount'])->name('settings.account');
+    Route::post('/settings/password', [SettingsController::class, 'updatePassword'])->name('settings.password');
+    Route::get('/settings/account/download', [SettingsController::class, 'downloadAccountInfo'])->name('settings.account.download');
+    Route::post('/settings/privacy', [SettingsController::class, 'updatePrivacy'])->name('settings.privacy');
+    Route::post('/settings/chat', [SettingsController::class, 'updateChat'])->name('settings.chat');
+    Route::post('/settings/notifications', [SettingsController::class, 'updateNotifications'])->name('settings.notifications');
+    Route::post('/settings/devices', [SettingsController::class, 'linkDevice'])->name('settings.devices.link');
+    Route::delete('/settings/devices/{device}', [SettingsController::class, 'disconnectDevice'])->name('settings.devices.disconnect');
+    Route::post('/settings/storage', [SettingsController::class, 'updateStorage'])->name('settings.storage');
+    Route::delete('/settings/storage/{message}', [SettingsController::class, 'deleteAttachment'])->name('settings.storage.delete');
+    Route::post('/settings/language', [SettingsController::class, 'updateLanguage'])->name('settings.language');
+    Route::get('/settings/{tab?}', [SettingsController::class, 'index'])->name('settings.index');
+
+    // Admin Panel
+    Route::middleware('admin')->prefix('admin')->name('admin.')->group(function () {
+        Route::get('/users', [AdminController::class, 'index'])->name('users');
+        Route::post('/users', [AdminController::class, 'storeUser'])->name('users.store');
+        Route::post('/users/{user}/approve', [AdminController::class, 'approveUser'])->name('users.approve');
+        Route::post('/users/{user}/toggle-suspend', [AdminController::class, 'toggleSuspend'])->name('users.toggle-suspend');
+        Route::post('/users/{user}/role', [AdminController::class, 'updateRole'])->name('users.role');
+        Route::post('/roles', [AdminController::class, 'storeRole'])->name('roles.store');
+        Route::delete('/roles/{role}', [AdminController::class, 'destroyRole'])->name('roles.destroy');
+        Route::post('/divisions', [AdminController::class, 'storeDivision'])->name('divisions.store');
+        Route::delete('/divisions/{division}', [AdminController::class, 'destroyDivision'])->name('divisions.destroy');
+
+        Route::get('/muse-workers', [MuseWorkerController::class, 'index'])->name('muse-workers');
+        Route::post('/muse-workers/pairing', [MuseWorkerController::class, 'createPairing'])->name('muse-workers.pairing');
+        Route::post('/muse-workers/{worker}/approve', [MuseWorkerController::class, 'approve'])->name('muse-workers.approve');
+        Route::post('/muse-workers/{worker}/reject', [MuseWorkerController::class, 'reject'])->name('muse-workers.reject');
+        Route::post('/muse-workers/{worker}/disable', [MuseWorkerController::class, 'disable'])->name('muse-workers.disable');
+        Route::post('/muse-workers/{worker}/enable', [MuseWorkerController::class, 'enable'])->name('muse-workers.enable');
+        Route::post('/muse-workers/{worker}/regenerate-token', [MuseWorkerController::class, 'regenerateToken'])->name('muse-workers.regenerate-token');
+        Route::post('/muse-workers/pairs/{conversation}/disable', [MuseWorkerController::class, 'disablePair'])->name('muse-workers.pairs.disable');
+    });
+});

@@ -1,0 +1,203 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\ActivityLog;
+use App\Models\LinkedDevice;
+use App\Models\User;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use Illuminate\View\View;
+
+class AuthController extends Controller
+{
+    public function showLogin(): View
+    {
+        return view('auth.login');
+    }
+
+    public function login(Request $request): RedirectResponse
+    {
+        $credentials = $request->validate([
+            'email' => ['required', 'email'],
+            'password' => ['required', 'string'],
+        ]);
+
+        $user = User::where('email', $credentials['email'])->first();
+
+        if (! $user || ! Hash::check($credentials['password'], $user->password)) {
+            return back()
+                ->withInput($request->only('email', 'remember'))
+                ->withErrors(['email' => 'Email atau kata sandi tidak sesuai.']);
+        }
+
+        if ($user->status === 'pending') {
+            return back()
+                ->withInput($request->only('email'))
+                ->withErrors(['email' => 'Akun Anda masih menunggu verifikasi Admin Divisi.']);
+        }
+
+        if ($user->status === 'suspended') {
+            return back()
+                ->withInput($request->only('email'))
+                ->withErrors(['email' => 'Akun Anda sedang ditangguhkan. Hubungi Admin IT perusahaan.']);
+        }
+
+        Auth::login($user, $request->boolean('remember'));
+        $request->session()->regenerate();
+
+        $user->forceFill([
+            'is_online' => true,
+            'last_seen_at' => now(),
+        ])->save();
+
+        LinkedDevice::updateOrCreate(
+            ['user_id' => $user->id, 'device_name' => $this->detectDeviceName($request)],
+            [
+                'device_type' => 'browser',
+                'ip_address' => $request->ip(),
+                'is_active' => true,
+                'last_active_at' => now(),
+            ]
+        );
+
+        ActivityLog::record($user, 'masuk ke Flow Era', 'IP ' . $request->ip());
+
+        return redirect()->intended(route('chat.index'));
+    }
+
+    public function showRegister(): View
+    {
+        return view('auth.register');
+    }
+
+    public function register(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'email' => ['required', 'email', 'max:150', 'unique:users,email'],
+            'division' => ['required', 'string', 'max:80'],
+            'password' => ['required', 'string', 'min:8'],
+        ]);
+
+        $user = User::create([
+            'name' => $data['name'],
+            'email' => $data['email'],
+            'division' => $data['division'],
+            'job_title' => 'Staff ' . $data['division'],
+            'password' => Hash::make($data['password']),
+            'role' => 'staff',
+            'status' => 'pending',
+            'is_online' => false,
+        ]);
+
+        $user->getOrCreateSettings();
+
+        ActivityLog::record($user, 'mengajukan pendaftaran akun baru', 'Menunggu verifikasi');
+
+        return redirect()->route('login')->with('status', 'Pengajuan akun berhasil! Akun Anda menunggu verifikasi Admin Divisi sebelum dapat masuk.');
+    }
+
+    public function showForgotPassword(): View
+    {
+        return view('auth.forgot-password');
+    }
+
+    public function sendResetLink(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'email' => ['required', 'email'],
+        ]);
+
+        $user = User::where('email', $data['email'])->first();
+
+        if (! $user) {
+            return back()
+                ->withInput()
+                ->withErrors(['email' => 'Email kantor tidak terdaftar di sistem Flow Era.']);
+        }
+
+        $token = Str::random(64);
+
+        DB::table('password_reset_tokens')->updateOrInsert(
+            ['email' => $user->email],
+            ['token' => Hash::make($token), 'created_at' => now()]
+        );
+
+        ActivityLog::record($user, 'meminta tautan reset kata sandi', 'Berlaku 15 menit');
+
+        $resetUrl = route('password.reset', ['token' => $token, 'email' => $user->email]);
+
+        return back()->with([
+            'status' => 'Tautan reset kata sandi telah dibuat (berlaku 15 menit).',
+            'reset_url' => app()->environment('local') ? $resetUrl : null,
+        ]);
+    }
+
+    public function showResetPassword(Request $request, string $token): View
+    {
+        return view('auth.reset-password', [
+            'token' => $token,
+            'email' => $request->query('email', ''),
+        ]);
+    }
+
+    public function resetPassword(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'token' => ['required', 'string'],
+            'email' => ['required', 'email'],
+            'password' => ['required', 'string', 'min:8', 'confirmed'],
+        ]);
+
+        $record = DB::table('password_reset_tokens')->where('email', $data['email'])->first();
+
+        if (! $record || ! Hash::check($data['token'], $record->token)) {
+            return back()->withErrors(['email' => 'Token reset kata sandi tidak valid atau sudah digunakan.']);
+        }
+
+        if (now()->diffInMinutes($record->created_at) > 15) {
+            return back()->withErrors(['email' => 'Tautan reset kata sandi sudah kedaluwarsa (lebih dari 15 menit).']);
+        }
+
+        $user = User::where('email', $data['email'])->firstOrFail();
+        $user->update(['password' => Hash::make($data['password'])]);
+
+        DB::table('password_reset_tokens')->where('email', $data['email'])->delete();
+
+        ActivityLog::record($user, 'melakukan reset kata sandi', 'Terverifikasi email');
+
+        return redirect()->route('login')->with('status', 'Kata sandi berhasil diperbarui. Silakan masuk dengan kata sandi baru.');
+    }
+
+    public function logout(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+        if ($user) {
+            $user->forceFill([
+                'is_online' => false,
+                'last_seen_at' => now(),
+            ])->saveQuietly();
+            ActivityLog::record($user, 'keluar dari Flow Era', 'Sesi diakhiri');
+        }
+
+        Auth::logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return redirect()->route('login')->with('status', 'Anda telah keluar dari Flow Era.');
+    }
+
+    private function detectDeviceName(Request $request): string
+    {
+        $ua = $request->userAgent() ?? '';
+        $browser = str_contains($ua, 'Firefox') ? 'Firefox' : (str_contains($ua, 'Edg') ? 'Edge' : (str_contains($ua, 'Chrome') ? 'Google Chrome' : 'Web Browser'));
+        $os = str_contains($ua, 'Windows') ? 'Windows' : (str_contains($ua, 'Mac') ? 'macOS' : (str_contains($ua, 'Android') ? 'Android' : 'Linux'));
+
+        return "{$browser} ({$os})";
+    }
+}

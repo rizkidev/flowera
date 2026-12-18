@@ -1,0 +1,99 @@
+<?php
+
+namespace App\Services;
+
+use App\Jobs\SendMuseWebhook;
+use App\Models\Conversation;
+use App\Models\Message;
+use App\Models\MuseWorker;
+use App\Models\User;
+use Illuminate\Support\Facades\Schema;
+
+class MuseWebhook
+{
+    public static function messageCreated(Message $message, Conversation $conversation, User $sender): void
+    {
+        $url = config('muse-webhook.url');
+        $secret = config('muse-webhook.secret');
+
+        if (empty($url) || empty($secret)) {
+            return;
+        }
+
+        if (! Schema::hasTable('muse_workers')) {
+            return;
+        }
+
+        $approvedWorkers = MuseWorker::where('status', 'approved')
+            ->with('conversations:id')
+            ->get();
+
+        if ($approvedWorkers->isEmpty()) {
+            return;
+        }
+
+        // Auto-register private conversation for any approved worker who is a participant (unless disabled by admin)
+        if (! $conversation->isGroup()) {
+            $participantIds = $conversation->participants()->pluck('users.id')->map(fn ($id) => (int) $id)->all();
+            foreach ($approvedWorkers as $worker) {
+                if (in_array((int) $worker->flowera_user_id, $participantIds, true)) {
+                    $exists = $worker->allConversations()->where('conversations.id', $conversation->id)->exists();
+                    if (! $exists) {
+                        $worker->allConversations()->attach($conversation->id, ['is_disabled' => false]);
+                        $worker->load('conversations:id');
+                    }
+                }
+            }
+        }
+
+        $allowedConversations = $approvedWorkers
+            ->flatMap(fn (MuseWorker $w) => $w->conversations->pluck('id'))
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->all();
+
+        if (! in_array((int) $conversation->id, $allowedConversations, true)) {
+            return;
+        }
+
+        $ignoredSenders = $approvedWorkers
+            ->pluck('flowera_user_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        if (in_array((int) $sender->id, $ignoredSenders, true)) {
+            return;
+        }
+
+        $message->loadMissing(['replyTo.sender']);
+
+        $payload = [
+            'event' => 'message.created',
+            'sent_at' => now()->toIso8601String(),
+            'conversation' => [
+                'id' => $conversation->id,
+                'title' => $conversation->isGroup()
+                    ? ($conversation->name ?? 'Grup FlowEra')
+                    : $sender->name,
+                'is_group' => $conversation->isGroup(),
+            ],
+            'message' => [
+                'id' => $message->id,
+                'sender_id' => $sender->id,
+                'sender_name' => $sender->name,
+                'body' => $message->body,
+                'attachment_url' => $message->attachment_path ? asset('storage/' . $message->attachment_path) : null,
+                'attachment_name' => $message->attachment_name,
+                'attachment_type' => $message->attachment_type,
+                'reply_to' => $message->replyTo ? [
+                    'id' => $message->replyTo->id,
+                    'sender_name' => $message->replyTo->sender?->name,
+                    'body' => $message->replyTo->body ?? ($message->replyTo->attachment_name ?? 'Lampiran'),
+                ] : null,
+                'created_at' => $message->created_at?->toIso8601String() ?? now()->toIso8601String(),
+            ],
+        ];
+
+        SendMuseWebhook::dispatchAfterResponse($payload);
+    }
+}

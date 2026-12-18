@@ -1,0 +1,566 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Flow Era — Chat Utama (PC &amp; Responsif)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'info': '#0369A1',
+        'on-info': '#FFFFFF',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#0C4A6E',
+        'light-primary': '#004CB1',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#1A64D9',
+        'light-on-primary-container': '#E5EAFF',
+        'light-secondary': '#4A5E8B',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#D9E2FF',
+        'light-on-secondary-container': '#1A2F59',
+        'light-tertiary': '#8C3800',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FFDBCC',
+        'light-on-tertiary-container': '#561F00',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FAF8FF',
+        'light-on-background': '#191B23',
+        'light-surface': '#FAF8FF',
+        'light-surface-dim': '#D8D9E3',
+        'light-surface-bright': '#FAF8FF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F2F3FD',
+        'light-surface-container': '#EDEDF7',
+        'light-surface-container-high': '#E7E7F2',
+        'light-surface-container-highest': '#E1E2EC',
+        'light-on-surface': '#191B23',
+        'light-surface-variant': '#DEE2F2',
+        'light-on-surface-variant': '#424654',
+        'light-outline': '#737785',
+        'light-outline-variant': '#C2C6D6',
+        'light-inverse-surface': '#2E3038',
+        'light-inverse-on-surface': '#EFF0FA',
+        'light-inverse-primary': '#B0C6FF',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'dark-primary': '#B0C6FF',
+        'dark-on-primary': '#002D6E',
+        'dark-primary-container': '#1A64D9',
+        'dark-on-primary-container': '#E5EAFF',
+        'dark-secondary': '#B2C6F9',
+        'dark-on-secondary': '#1A2F59',
+        'dark-secondary-container': '#354874',
+        'dark-on-secondary-container': '#D9E2FF',
+        'dark-tertiary': '#FFB693',
+        'dark-on-tertiary': '#561F00',
+        'dark-tertiary-container': '#B34900',
+        'dark-on-tertiary-container': '#FFE6DC',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#11131A',
+        'dark-on-background': '#E1E2EC',
+        'dark-surface': '#11131A',
+        'dark-surface-dim': '#11131A',
+        'dark-surface-bright': '#373941',
+        'dark-surface-container-lowest': '#0C0E15',
+        'dark-surface-container-low': '#191B23',
+        'dark-surface-container': '#1D1F27',
+        'dark-surface-container-high': '#272A31',
+        'dark-surface-container-highest': '#32353C',
+        'dark-on-surface': '#E1E2EC',
+        'dark-surface-variant': '#424654',
+        'dark-on-surface-variant': '#C2C6D6',
+        'dark-outline': '#8C909F',
+        'dark-outline-variant': '#424654',
+        'dark-inverse-surface': '#E1E2EC',
+        'dark-inverse-on-surface': '#2E3038',
+        'dark-inverse-primary': '#0058CA',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '20px',
+      },
+      fontFamily: {
+        'display': ['"Afacad Flux"', 'sans-serif'],
+        'headline': ['"Afacad Flux"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Afacad+Flux:wght@400..700&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-[1024px] w-full grid grid-cols-1 lg:grid-cols-[64px_360px_1fr] bg-light-surface-container-lowest" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- 1. WhatsApp Web Style Far-Left Navigation Rail (Desktop) -->
+    <aside class="hidden lg:flex flex-col items-center justify-between py-gutter-lg bg-light-surface-container-low border-r border-light-outline-variant/60 min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <div class="flex flex-col items-center gap-gutter-md w-full">
+        <!-- Brand Mark -->
+        <div class="w-10 h-10 rounded-xl bg-light-surface-container-lowest border border-light-outline-variant/60 flex items-center justify-center mb-gutter-sm shadow-sm p-1 overflow-hidden" title="Flow Era"><img src="https://lh3.googleusercontent.com/aida/ALJJyrB54ta0m-cO5mwiCi3EAO-D-Dh1hCoK930pIVuu3Zt51O-UrsMg6kbEFDbd3PBwNGw_sbprdVN7ZX3OkcJZqn2E3AkCec4PqfQftZNLETKs6QalNL6sSK_UNEIBOcsXYkSaadYc4KrZiyUu5ziODuD03NNBzIcQyhtFhjoJTrMfVPgyIkyi20oA0jLVjAd37m6MH-DV_oDUqnbSgpiLyZQpCfTp8zRgL6x6BXJUatirebB-9rPKRUhxtifm" alt="Logo Flow Era" class="w-full h-full object-contain"></div>
+
+        <!-- Chat (Active) -->
+        <button type="button" aria-label="Chat" title="Chat" class="relative w-11 h-11 rounded-xl bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center transition-colors duration-state-change cursor-pointer">
+          <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: &#39;FILL&#39; 1;">chat</span>
+          <span data-design-text-token="label-sm" class="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-light-primary text-light-on-primary text-label-sm flex items-center justify-center tabular-nums">4</span>
+        </button>
+
+        <!-- Pembaruan / Status -->
+        <button type="button" aria-label="Pembaruan" title="Pembaruan" class="w-11 h-11 rounded-xl text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-center transition-colors duration-state-change cursor-pointer">
+          <span class="material-symbols-outlined text-[22px]">donut_large</span>
+        </button>
+
+        <!-- Saluran -->
+        <button type="button" aria-label="Saluran" title="Saluran" class="w-11 h-11 rounded-xl text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-center transition-colors duration-state-change cursor-pointer">
+          <span class="material-symbols-outlined text-[22px]">campaign</span>
+        </button>
+
+        <!-- Komunitas -->
+        <button type="button" aria-label="Komunitas" title="Komunitas" class="w-11 h-11 rounded-xl text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-center transition-colors duration-state-change cursor-pointer">
+          <span class="material-symbols-outlined text-[22px]">groups</span>
+        </button>
+      </div>
+
+      <div class="flex flex-col items-center gap-gutter-md w-full">
+        <!-- Admin Kontrol User -->
+        <a href="../admin-user-control/AdminKontrolUser.html" aria-label="Panel Admin Kontrol User" title="Panel Admin Kontrol User" class="relative w-11 h-11 rounded-xl text-light-primary bg-light-primary/10 hover:bg-light-primary/20 flex items-center justify-center transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[22px]">admin_panel_settings</span>
+        </a>
+
+        <!-- Pengaturan -->
+        <a href="../settings-desktop/PengaturanPC.html" aria-label="Pengaturan" title="Pengaturan &amp; Profil" class="w-11 h-11 rounded-xl text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-center transition-colors duration-state-change">
+          <span class="material-symbols-outlined text-[22px]">settings</span>
+        </a>
+
+        <!-- Profil Saya -->
+        <a href="../profile-detail/DetailProfil.html" aria-label="Profil Nadya Pratama" title="Detail Profil (Nadya Pratama)" class="w-9 h-9 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center font-body text-label-md">
+          NP
+        </a>
+      </div>
+    </aside>
+
+    <!-- 2. Left Pane: WhatsApp Chat List -->
+    <section class="flex flex-col border-r border-light-outline-variant/60 bg-light-surface-container-lowest min-h-[1024px]" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <!-- Header -->
+      <header class="px-gutter-lg pt-gutter-lg pb-gutter-md flex items-center justify-between">
+        <div class="flex items-center gap-gutter-sm">
+          <h1 class="sr-only font-headline text-headline-md">Flow Era</h1>
+          <img src="https://lh3.googleusercontent.com/aida/ALJJyrDBuvp1JPZMILxnzi8kM279_f5u0nYbr_D55pdy-gMB3OPGw1oNl9soISIVCllgfhi6pRN16FclTifhzlGmwH2o7VXSxBnjmfvVy1eMGuCB-I9YbnoLMoOltxcHhI_qSnuKo2kSlI-9ByAPgK7cPSA87fuE7HNBx_WKZKGRTx5Jot3-uU4Reqrp-SinHy25ineu9feCwt48I4gAEq4w1Cx3jgbEif8XpSlxg7x1EBdNghCMboELZ6aafHU" alt="FLOWERA — Flow Era" class="h-8 w-auto object-contain">
+        </div>
+
+        <div class="flex items-center gap-gutter-xs relative">
+          <!-- PWA Trigger -->
+          <button id="pwa-trigger-btn" type="button" aria-label="Info PWA" title="Aplikasi PWA" class="w-9 h-9 rounded-full text-light-primary hover:bg-light-surface-container flex items-center justify-center transition-colors duration-state-change cursor-pointer">
+            <span class="material-symbols-outlined text-[20px]">install_desktop</span>
+          </button>
+
+          <!-- Chat Baru -->
+          <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Chat baru" title="Chat baru" class="w-9 h-9 rounded-full text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-center transition-colors duration-state-change cursor-pointer">
+            <span class="material-symbols-outlined text-[21px]" aria-hidden="true">add_comment</span>
+          </button>
+
+          <!-- Menu Titik Tiga WhatsApp -->
+          <button id="list-menu-btn" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Menu lainnya" aria-expanded="false" class="w-9 h-9 rounded-full text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-center transition-colors duration-state-change cursor-pointer">
+            <span class="material-symbols-outlined text-[21px]" aria-hidden="true">more_vert</span>
+          </button>
+
+          <!-- WhatsApp Exact Dropdown Menu -->
+          <div id="list-dropdown" hidden class="absolute right-0 top-11 w-56 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant shadow-lg py-gutter-sm z-30">
+            <a href="../group-chat-create/BuatGrupBaru.html" class="w-full px-gutter-lg py-gutter-sm text-left text-body-md text-light-on-surface hover:bg-light-surface-container-low flex items-center gap-gutter-md">
+              <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">group_add</span>
+              <span>Grup baru</span>
+            </a>
+            <button type="button" class="w-full px-gutter-lg py-gutter-sm text-left text-body-md text-light-on-surface hover:bg-light-surface-container-low flex items-center gap-gutter-md cursor-pointer">
+              <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">groups</span>
+              <span>Komunitas baru</span>
+            </button>
+            <button type="button" class="w-full px-gutter-lg py-gutter-sm text-left text-body-md text-light-on-surface hover:bg-light-surface-container-low flex items-center gap-gutter-md cursor-pointer">
+              <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">star</span>
+              <span>Pesan berbintang</span>
+            </button>
+            <button type="button" class="w-full px-gutter-lg py-gutter-sm text-left text-body-md text-light-on-surface hover:bg-light-surface-container-low flex items-center gap-gutter-md cursor-pointer">
+              <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">check_box</span>
+              <span>Pilih chat</span>
+            </button>
+            <div class="my-gutter-xs border-t border-light-outline-variant/60"></div>
+            <a href="../admin-user-control/AdminKontrolUser.html" class="w-full px-gutter-lg py-gutter-sm text-left text-body-md text-light-primary hover:bg-light-surface-container-low flex items-center gap-gutter-md">
+              <span class="material-symbols-outlined text-[18px]">admin_panel_settings</span>
+              <span>Panel Admin User</span>
+            </a>
+            <button type="button" class="w-full px-gutter-lg py-gutter-sm text-left text-body-md text-light-on-surface hover:bg-light-surface-container-low flex items-center gap-gutter-md cursor-pointer">
+              <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">settings</span>
+              <span>Pengaturan</span>
+            </button>
+            <a href="../auth-portal/MasukDaftarLupaPassword.html" class="w-full px-gutter-lg py-gutter-sm text-left text-body-md text-light-error hover:bg-light-error-container/40 flex items-center gap-gutter-md">
+              <span class="material-symbols-outlined text-[18px]">logout</span>
+              <span>Keluar</span>
+            </a>
+          </div>
+        </div>
+      </header>
+
+      <!-- PWA Install Banner (Minimalist & Dismissible) -->
+      <div id="pwa-banner" class="mx-gutter-lg mb-gutter-md px-gutter-md py-gutter-sm rounded-lg bg-light-secondary-container/70 border border-light-primary/20 flex items-center justify-between gap-gutter-sm">
+        <div class="flex items-center gap-gutter-sm min-w-0">
+          <span class="material-symbols-outlined text-[20px] text-light-primary shrink-0">install_desktop</span>
+          <div class="min-w-0">
+            <p class="text-label-md text-light-on-secondary-container">Pasang Flow Era PWA</p>
+            <p class="text-body-sm text-light-on-surface-variant truncate">Akses instan &amp; notifikasi desktop</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-gutter-xs shrink-0">
+          <button type="button" class="px-gutter-md py-1 rounded-full bg-light-primary text-light-on-primary text-label-md hover:bg-light-primary-container transition-colors cursor-pointer">Pasang</button>
+          <button id="close-pwa-btn" type="button" aria-label="Tutup banner PWA" class="w-6 h-6 rounded-full text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-center cursor-pointer">
+            <span class="material-symbols-outlined text-[16px]">close</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Search Bar -->
+      <div class="px-gutter-lg mb-gutter-md">
+        <label data-component-id="input-field-search" data-component-type="input-field" data-component-variant="search" class="block">
+          <span data-design-text-token="label-md" class="sr-only font-body text-label-md">Cari atau mulai chat baru</span>
+          <div class="relative flex items-center">
+            <span aria-hidden="true" class="material-symbols-outlined text-[20px] text-light-on-surface-variant absolute left-gutter-lg pointer-events-none">search</span>
+            <input type="search" placeholder="Cari atau mulai chat baru" class="w-full pl-11 pr-gutter-lg py-gutter-sm rounded-full bg-light-surface-container-low border border-transparent text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:bg-light-surface-container-lowest focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 outline-none transition-colors duration-state-change">
+          </div>
+        </label>
+      </div>
+
+      <!-- WhatsApp Filter Chips -->
+      <div class="px-gutter-lg pb-gutter-md flex items-center gap-gutter-sm overflow-x-auto">
+        <button data-component-id="chip-filter-active" data-component-type="chip" data-component-variant="filter" aria-pressed="true" type="button" class="inline-flex items-center justify-center px-gutter-md py-gutter-xs rounded-full bg-light-secondary-container text-light-on-secondary-container cursor-pointer shrink-0">
+          <span data-design-text-token="label-md" class="font-body text-label-md">Semua</span>
+        </button>
+        <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center justify-center px-gutter-md py-gutter-xs rounded-full bg-light-surface-container text-light-on-surface-variant hover:bg-light-surface-container-high cursor-pointer shrink-0">
+          <span data-design-text-token="label-md" class="font-body text-label-md">Belum dibaca</span>
+        </button>
+        <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center justify-center px-gutter-md py-gutter-xs rounded-full bg-light-surface-container text-light-on-surface-variant hover:bg-light-surface-container-high cursor-pointer shrink-0">
+          <span data-design-text-token="label-md" class="font-body text-label-md">Favorit</span>
+        </button>
+        <button data-component-id="chip-action" data-component-type="chip" data-component-variant="action" type="button" class="inline-flex items-center justify-center px-gutter-md py-gutter-xs rounded-full bg-light-surface-container text-light-on-surface-variant hover:bg-light-surface-container-high cursor-pointer shrink-0">
+          <span data-design-text-token="label-md" class="font-body text-label-md">Grup</span>
+        </button>
+      </div>
+
+      <!-- Diarsipkan Row -->
+      <button type="button" class="px-gutter-lg py-gutter-md flex items-center justify-between hover:bg-light-surface-container-low/70 transition-colors duration-state-change border-b border-light-outline-variant/40 cursor-pointer">
+        <div class="flex items-center gap-gutter-lg">
+          <span class="material-symbols-outlined text-[20px] text-light-primary ml-gutter-sm">archive</span>
+          <span class="text-label-lg text-light-on-surface">Diarsipkan</span>
+        </div>
+        <span class="text-label-md text-light-primary tabular-nums">2</span>
+      </button>
+
+      <!-- Chat List Items -->
+      <div class="flex-1 divide-y divide-light-outline-variant/40">
+        <!-- Active Chat -->
+        <button type="button" class="w-full px-gutter-lg py-gutter-md bg-light-surface-container-low flex items-center gap-gutter-md text-left cursor-pointer">
+          <div class="relative shrink-0">
+            <div class="w-12 h-12 rounded-full bg-light-primary-container text-light-on-primary flex items-center justify-center font-headline text-title-md">TP</div>
+            <span class="absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-success border-2 border-light-surface-container-lowest"></span>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <span class="text-title-md text-light-on-surface truncate">Tim Produk &amp; Desain</span>
+              <span class="text-body-sm text-light-primary tabular-nums shrink-0">14.32</span>
+            </div>
+            <div class="flex items-center justify-between gap-gutter-sm mt-0.5">
+              <p class="text-body-md text-light-on-surface-variant truncate">Raka: Revisi wireframe PWA sudah siap dicek</p>
+              <span class="min-w-[20px] h-5 px-1.5 rounded-full bg-light-primary-container text-light-on-primary text-label-md flex items-center justify-center tabular-nums shrink-0">2</span>
+            </div>
+          </div>
+        </button>
+
+        <!-- Chat 2 -->
+        <button type="button" class="w-full px-gutter-lg py-gutter-md hover:bg-light-surface-container-low/60 flex items-center gap-gutter-md text-left transition-colors cursor-pointer">
+          <div class="relative shrink-0">
+            <div class="w-12 h-12 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center font-headline text-title-md">RW</div>
+            <span class="absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-success border-2 border-light-surface-container-lowest"></span>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <span class="text-title-md text-light-on-surface truncate">Raka Wijaya</span>
+              <span class="text-body-sm text-light-on-surface-variant tabular-nums shrink-0">14.18</span>
+            </div>
+            <div class="flex items-center justify-between gap-gutter-sm mt-0.5">
+              <p class="text-body-md text-light-on-surface-variant truncate flex items-center gap-1">
+                <span class="material-symbols-outlined text-[16px] text-light-primary shrink-0">done_all</span>
+                <span class="truncate">Siap, nanti kita review bareng jam 3</span>
+              </p>
+            </div>
+          </div>
+        </button>
+
+        <!-- Chat 3 -->
+        <button type="button" class="w-full px-gutter-lg py-gutter-md hover:bg-light-surface-container-low/60 flex items-center gap-gutter-md text-left transition-colors cursor-pointer">
+          <div class="w-12 h-12 rounded-full bg-info-container text-on-info-container flex items-center justify-center font-headline text-title-md shrink-0">HR</div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <span class="text-title-md text-light-on-surface truncate">Divisi HR &amp; Operasional</span>
+              <span class="text-body-sm text-light-primary tabular-nums shrink-0">13.05</span>
+            </div>
+            <div class="flex items-center justify-between gap-gutter-sm mt-0.5">
+              <p class="text-body-md text-light-on-surface-variant truncate">Pengumuman jadwal cuti bersama Desember</p>
+              <span class="min-w-[20px] h-5 px-1.5 rounded-full bg-light-primary-container text-light-on-primary text-label-md flex items-center justify-center tabular-nums shrink-0">2</span>
+            </div>
+          </div>
+        </button>
+
+        <!-- Chat 4 -->
+        <button type="button" class="w-full px-gutter-lg py-gutter-md hover:bg-light-surface-container-low/60 flex items-center gap-gutter-md text-left transition-colors cursor-pointer">
+          <div class="relative shrink-0">
+            <div class="w-12 h-12 rounded-full bg-light-tertiary-container text-light-on-tertiary-container flex items-center justify-center font-headline text-title-md">SM</div>
+            <span class="absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-success border-2 border-light-surface-container-lowest"></span>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <span class="text-title-md text-light-on-surface truncate">Sinta Maharani</span>
+              <span class="text-body-sm text-light-on-surface-variant tabular-nums shrink-0">11.40</span>
+            </div>
+            <div class="flex items-center justify-between gap-gutter-sm mt-0.5">
+              <p class="text-body-md text-light-on-surface-variant truncate flex items-center gap-1">
+                <span class="material-symbols-outlined text-[16px] text-light-primary shrink-0">done_all</span>
+                <span class="truncate">Dokumen sprint Q4 sudah saya setujui</span>
+              </p>
+            </div>
+          </div>
+        </button>
+
+        <!-- Chat 5 -->
+        <button type="button" class="w-full px-gutter-lg py-gutter-md hover:bg-light-surface-container-low/60 flex items-center gap-gutter-md text-left transition-colors cursor-pointer">
+          <div class="w-12 h-12 rounded-full bg-light-surface-container-high text-light-on-surface flex items-center justify-center font-headline text-title-md shrink-0">BS</div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <span class="text-title-md text-light-on-surface truncate">Bima Santoso</span>
+              <span class="text-body-sm text-light-on-surface-variant tabular-nums shrink-0">Kemarin</span>
+            </div>
+            <div class="flex items-center justify-between gap-gutter-sm mt-0.5">
+              <p class="text-body-md text-light-on-surface-variant truncate">Server staging sudah aktif kembali</p>
+            </div>
+          </div>
+        </button>
+      </div>
+    </section>
+
+    <!-- 3. Right Pane: Active Chat Conversation -->
+    <main class="hidden lg:flex flex-col bg-light-surface-container-low min-h-[1024px] relative" data-stitch-vh="min-h-[1024px]===min-h-screen">
+      <!-- Chat Header -->
+      <header class="px-gutter-xl py-gutter-md bg-light-surface-container-lowest border-b border-light-outline-variant/60 flex items-center justify-between">
+        <a href="../group-detail/DetailGrup.html" class="flex items-center gap-gutter-md hover:opacity-85 transition-opacity">
+          <div class="w-10 h-10 rounded-full bg-light-primary-container text-light-on-primary flex items-center justify-center font-headline text-title-md">TP</div>
+          <div>
+            <h2 class="text-title-md text-light-on-surface">Tim Produk &amp; Desain</h2>
+            <p class="text-body-sm text-light-on-surface-variant">Nadya, Raka, Sinta, Bima • <span class="text-success font-semibold">4 online • klik untuk info grup</span></p>
+          </div>
+        </a>
+
+        <div class="flex items-center gap-gutter-sm">
+          <!-- Info Grup Quick Link -->
+          <a href="../group-detail/DetailGrup.html" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-secondary-container text-light-on-secondary-container text-label-md hover:bg-light-surface-variant transition-colors">
+            <span class="material-symbols-outlined text-[16px]">info</span>
+            <span>Info Grup</span>
+          </a>
+          <button type="button" aria-label="Panggilan video" class="w-9 h-9 rounded-full text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-center cursor-pointer">
+            <span class="material-symbols-outlined text-[20px]">videocam</span>
+          </button>
+          <button type="button" aria-label="Panggilan suara" class="w-9 h-9 rounded-full text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-center cursor-pointer">
+            <span class="material-symbols-outlined text-[20px]">call</span>
+          </button>
+          <button type="button" aria-label="Cari dalam obrolan" class="w-9 h-9 rounded-full text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-center cursor-pointer">
+            <span class="material-symbols-outlined text-[20px]">search</span>
+          </button>
+          <button type="button" aria-label="Menu obrolan" class="w-9 h-9 rounded-full text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-center cursor-pointer">
+            <span class="material-symbols-outlined text-[20px]">more_vert</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Pop-up Notification Toast (Floating Real-Time Push Notification) -->
+      <div id="popup-notification" class="absolute top-20 right-6 w-80 rounded-lg bg-light-surface-container-lowest border border-light-primary/25 shadow-lg p-gutter-md z-20 transition-opacity duration-surface-enter">
+        <div class="flex items-start gap-gutter-md">
+          <div class="w-9 h-9 rounded-full bg-light-primary-container text-light-on-primary flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-[18px]">notifications_active</span>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-label-md text-light-primary">Pesan Baru • Sinta Maharani</span>
+              <span class="text-body-sm text-light-on-surface-variant tabular-nums">Baru saja</span>
+            </div>
+            <p class="text-body-sm text-light-on-surface mt-1 text-pretty">Jangan lupa sync tim produk pukul 15.00 WIB di ruang meeting biru ya!</p>
+            <div class="flex items-center gap-gutter-sm mt-gutter-sm">
+              <button type="button" class="px-gutter-md py-1 rounded-full bg-light-primary text-light-on-primary text-label-md hover:bg-light-primary-container cursor-pointer">Balas cepat</button>
+              <button id="close-notif-btn" type="button" class="px-gutter-md py-1 rounded-full bg-light-surface-container text-light-on-surface-variant text-label-md hover:bg-light-surface-container-high cursor-pointer">Tutup</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Messages Feed -->
+      <div class="flex-1 px-gutter-xl py-gutter-xl flex flex-col gap-gutter-md overflow-y-auto">
+        <!-- Date Pill -->
+        <div class="self-center px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest border border-light-outline-variant/50 text-label-md text-light-on-surface-variant shadow-sm">
+          Hari ini
+        </div>
+
+        <!-- Incoming Message 1 -->
+        <div class="self-start max-w-lg bg-light-surface-container-lowest rounded-lg rounded-tl-sm px-gutter-lg py-gutter-md shadow-sm border border-light-outline-variant/40">
+          <p class="text-label-md text-light-primary mb-1">Sinta Maharani</p>
+          <p class="text-body-md text-light-on-surface text-pretty">Selamat siang tim, apakah versi responsif untuk tampilan mobile dan desktop sudah selesai diuji di PWA?</p>
+          <div class="flex justify-end mt-1">
+            <span class="text-body-sm text-light-on-surface-variant tabular-nums">14.25</span>
+          </div>
+        </div>
+
+        <!-- Outgoing Message 1 -->
+        <div class="self-end max-w-lg bg-light-primary-container text-light-on-primary rounded-lg rounded-tr-sm px-gutter-lg py-gutter-md shadow-sm">
+          <p class="text-body-md text-pretty">Sudah beres Sinta! Tampilan otomatis menyesuaikan ke mode 3-kolom di PC dan bottom-tab di mobile, notifikasi pop-up juga sudah aktif.</p>
+          <div class="flex items-center justify-end gap-1 mt-1">
+            <span class="text-body-sm text-light-on-primary-container tabular-nums">14.28</span>
+            <span class="material-symbols-outlined text-[16px] text-light-on-primary-container">done_all</span>
+          </div>
+        </div>
+
+        <!-- Incoming Message 2 with Quote Reply -->
+        <div class="self-start max-w-lg bg-light-surface-container-lowest rounded-lg rounded-tl-sm px-gutter-lg py-gutter-md shadow-sm border border-light-outline-variant/40">
+          <p class="text-label-md text-light-secondary mb-1">Raka Wijaya</p>
+          <div class="px-gutter-md py-gutter-sm mb-gutter-sm rounded bg-light-surface-container-low border-l-4 border-light-primary">
+            <p class="text-label-md text-light-primary">Anda</p>
+            <p class="text-body-sm text-light-on-surface-variant truncate">Tampilan otomatis menyesuaikan ke mode 3-kolom di PC...</p>
+          </div>
+          <p class="text-body-md text-light-on-surface text-pretty">Mantap! Revisi wireframe PWA sudah siap dicek di staging. Panel admin kontrol user juga sudah terhubung dengan role staff dan admin.</p>
+          <div class="flex justify-end mt-1">
+            <span class="text-body-sm text-light-on-surface-variant tabular-nums">14.32</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Composer Bar -->
+      <footer class="px-gutter-xl py-gutter-md bg-light-surface-container-lowest border-t border-light-outline-variant/60 flex items-center gap-gutter-md">
+        <button type="button" aria-label="Emoji" class="w-10 h-10 rounded-full text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-center cursor-pointer">
+          <span class="material-symbols-outlined text-[22px]">sentiment_satisfied</span>
+        </button>
+        <button type="button" aria-label="Lampirkan file" class="w-10 h-10 rounded-full text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-center cursor-pointer">
+          <span class="material-symbols-outlined text-[22px]">attach_file</span>
+        </button>
+        <div class="flex-1">
+          <input type="text" placeholder="Ketik pesan..." class="w-full px-gutter-lg py-gutter-sm rounded-full bg-light-surface-container-low border border-transparent text-body-md text-light-on-surface placeholder:text-light-on-surface-variant focus:bg-light-surface-container-lowest focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 outline-none">
+        </div>
+        <button data-component-id="button-icon-filled" data-component-type="button" data-component-variant="icon" type="button" aria-label="Kirim pesan" class="inline-flex items-center justify-center w-11 h-11 rounded-full bg-light-primary-container text-light-on-primary hover:bg-light-primary transition-colors duration-state-change cursor-pointer shadow-sm">
+          <span class="material-symbols-outlined text-[22px]" aria-hidden="true">send</span>
+        </button>
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      var menuBtn = document.getElementById('list-menu-btn');
+      var dropdown = document.getElementById('list-dropdown');
+      if (menuBtn && dropdown) {
+        menuBtn.addEventListener('click', function () {
+          var isHidden = dropdown.hasAttribute('hidden');
+          if (isHidden) {
+            dropdown.removeAttribute('hidden');
+            menuBtn.setAttribute('aria-expanded', 'true');
+          } else {
+            dropdown.setAttribute('hidden', '');
+            menuBtn.setAttribute('aria-expanded', 'false');
+          }
+        });
+      }
+      var closePwa = document.getElementById('close-pwa-btn');
+      var pwaBanner = document.getElementById('pwa-banner');
+      var pwaTrigger = document.getElementById('pwa-trigger-btn');
+      if (closePwa && pwaBanner) {
+        closePwa.addEventListener('click', function () { pwaBanner.setAttribute('hidden', ''); });
+      }
+      if (pwaTrigger && pwaBanner) {
+        pwaTrigger.addEventListener('click', function () { pwaBanner.removeAttribute('hidden'); });
+      }
+      var closeNotif = document.getElementById('close-notif-btn');
+      var showNotif = document.getElementById('show-notif-btn');
+      var notifToast = document.getElementById('popup-notification');
+      if (closeNotif && notifToast) {
+        closeNotif.addEventListener('click', function () { notifToast.setAttribute('hidden', ''); });
+      }
+      if (showNotif && notifToast) {
+        showNotif.addEventListener('click', function () { notifToast.removeAttribute('hidden'); });
+      }
+    })();
+  </script>
+
+
+</body></html>

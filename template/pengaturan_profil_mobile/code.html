@@ -1,0 +1,506 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Flow Era — Pengaturan &amp; Profil (Mobile)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'success': '#15803D',
+        'on-success': '#FFFFFF',
+        'success-container': '#DCFCE7',
+        'on-success-container': '#14532D',
+        'warning': '#B45309',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FEF3C7',
+        'on-warning-container': '#78350F',
+        'info': '#0369A1',
+        'on-info': '#FFFFFF',
+        'info-container': '#E0F2FE',
+        'on-info-container': '#0C4A6E',
+        'light-primary': '#004CB1',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#1A64D9',
+        'light-on-primary-container': '#E5EAFF',
+        'light-secondary': '#4A5E8B',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#D9E2FF',
+        'light-on-secondary-container': '#1A2F59',
+        'light-tertiary': '#8C3800',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FFDBCC',
+        'light-on-tertiary-container': '#561F00',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FAF8FF',
+        'light-on-background': '#191B23',
+        'light-surface': '#FAF8FF',
+        'light-surface-dim': '#D8D9E3',
+        'light-surface-bright': '#FAF8FF',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F2F3FD',
+        'light-surface-container': '#EDEDF7',
+        'light-surface-container-high': '#E7E7F2',
+        'light-surface-container-highest': '#E1E2EC',
+        'light-on-surface': '#191B23',
+        'light-surface-variant': '#DEE2F2',
+        'light-on-surface-variant': '#424654',
+        'light-outline': '#737785',
+        'light-outline-variant': '#C2C6D6',
+        'light-inverse-surface': '#2E3038',
+        'light-inverse-on-surface': '#EFF0FA',
+        'light-inverse-primary': '#B0C6FF',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'dark-primary': '#B0C6FF',
+        'dark-on-primary': '#002D6E',
+        'dark-primary-container': '#1A64D9',
+        'dark-on-primary-container': '#E5EAFF',
+        'dark-secondary': '#B2C6F9',
+        'dark-on-secondary': '#1A2F59',
+        'dark-secondary-container': '#354874',
+        'dark-on-secondary-container': '#D9E2FF',
+        'dark-tertiary': '#FFB693',
+        'dark-on-tertiary': '#561F00',
+        'dark-tertiary-container': '#B34900',
+        'dark-on-tertiary-container': '#FFE6DC',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#11131A',
+        'dark-on-background': '#E1E2EC',
+        'dark-surface': '#11131A',
+        'dark-surface-dim': '#11131A',
+        'dark-surface-bright': '#373941',
+        'dark-surface-container-lowest': '#0C0E15',
+        'dark-surface-container-low': '#191B23',
+        'dark-surface-container': '#1D1F27',
+        'dark-surface-container-high': '#272A31',
+        'dark-surface-container-highest': '#32353C',
+        'dark-on-surface': '#E1E2EC',
+        'dark-surface-variant': '#424654',
+        'dark-on-surface-variant': '#C2C6D6',
+        'dark-outline': '#8C909F',
+        'dark-outline-variant': '#424654',
+        'dark-inverse-surface': '#E1E2EC',
+        'dark-inverse-on-surface': '#2E3038',
+        'dark-inverse-primary': '#0058CA',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '20px',
+      },
+      fontFamily: {
+        'display': ['"Afacad Flux"', 'sans-serif'],
+        'headline': ['"Afacad Flux"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '100ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Afacad+Flux:wght@400..700&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface-container-lowest text-light-on-surface font-body antialiased">
+  <div class="min-h-[884px] w-full flex flex-col bg-light-surface-container-lowest max-w-md mx-auto" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Top Contextual Header -->
+    <header class="px-gutter-sm py-gutter-sm bg-light-surface-container-lowest border-b border-light-outline-variant/60 flex items-center justify-between sticky top-0 z-20">
+      <div class="flex items-center gap-gutter-sm">
+        <a id="m-back-home" href="../chat-mobile/ChatUtamaMobile.html" aria-label="Kembali" class="w-9 h-9 rounded-full text-light-on-surface hover:bg-light-surface-container flex items-center justify-center">
+          <span class="material-symbols-outlined text-[22px]">arrow_back</span>
+        </a>
+        <button id="m-back-list" hidden type="button" aria-label="Kembali ke pengaturan" class="w-9 h-9 rounded-full text-light-on-surface hover:bg-light-surface-container flex items-center justify-center cursor-pointer">
+          <span class="material-symbols-outlined text-[22px]">arrow_back</span>
+        </button>
+        <h1 id="m-header-title" class="font-headline text-headline-sm text-light-on-surface">Pengaturan</h1>
+      </div>
+      <button type="button" aria-label="Cari pengaturan" class="w-9 h-9 rounded-full text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-center cursor-pointer">
+        <span class="material-symbols-outlined text-[21px]">search</span>
+      </button>
+    </header>
+
+    <!-- Main Menu List -->
+    <div id="mobile-settings-home" class="flex-1 flex flex-col">
+      <!-- Profile Summary Row -->
+      <button type="button" data-mobile-panel="profil" data-panel-title="Profil &amp; Avatar" class="mobile-settings-btn px-gutter-lg py-gutter-lg border-b border-light-outline-variant/40 flex items-center justify-between hover:bg-light-surface-container-low/60 text-left cursor-pointer">
+        <div class="flex items-center gap-gutter-md min-w-0">
+          <div class="w-16 h-16 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center font-headline text-headline-md shrink-0">NP</div>
+          <div class="min-w-0">
+            <h2 class="text-title-md text-light-on-surface truncate">Nadya Pratama</h2>
+            <p class="text-body-sm text-light-on-surface-variant truncate">Product Lead • nadya@flowera.id</p>
+          </div>
+        </div>
+        <span class="material-symbols-outlined text-[24px] text-light-primary shrink-0">qr_code_2</span>
+      </button>
+
+      <!-- Complete WhatsApp Mobile Settings Menu List -->
+      <main class="flex-1 divide-y divide-light-outline-variant/30">
+        <a href="../settings-akun-mobile/PengaturanAkunMobile.html" class="w-full px-gutter-lg py-gutter-md flex items-center gap-gutter-lg text-left hover:bg-light-surface-container-low/60">
+          <span class="material-symbols-outlined text-[22px] text-light-on-surface-variant">key</span>
+          <div>
+            <p class="text-body-md text-light-on-surface font-semibold">Akun</p>
+            <p class="text-body-sm text-light-on-surface-variant">Notifikasi keamanan, verifikasi dua langkah, email</p>
+          </div>
+        </a>
+
+        <a href="../settings-privasi-mobile/PengaturanPrivasiMobile.html" class="w-full px-gutter-lg py-gutter-md flex items-center gap-gutter-lg text-left hover:bg-light-surface-container-low/60">
+          <span class="material-symbols-outlined text-[22px] text-light-on-surface-variant">lock</span>
+          <div>
+            <p class="text-body-md text-light-on-surface font-semibold">Privasi</p>
+            <p class="text-body-sm text-light-on-surface-variant">Blokir kontak, pesan sementara, terakhir dilihat</p>
+          </div>
+        </a>
+
+        <a href="../profile-detail/DetailProfil.html" class="w-full px-gutter-lg py-gutter-md flex items-center gap-gutter-lg text-left hover:bg-light-surface-container-low/60">
+          <span class="material-symbols-outlined text-[22px] text-light-on-surface-variant">face</span>
+          <div>
+            <p class="text-body-md text-light-on-surface font-semibold">Avatar &amp; Profil</p>
+            <p class="text-body-sm text-light-on-surface-variant">Ubah foto profil, nama tampilan, bio</p>
+          </div>
+        </a>
+
+        <a href="../settings-chat-mobile/PengaturanChatMobile.html" class="w-full px-gutter-lg py-gutter-md flex items-center gap-gutter-lg text-left hover:bg-light-surface-container-low/60">
+          <span class="material-symbols-outlined text-[22px] text-light-on-surface-variant">chat</span>
+          <div>
+            <p class="text-body-md text-light-on-surface font-semibold">Chat</p>
+            <p class="text-body-sm text-light-on-surface-variant">Tema terang biru, wallpaper, ukuran font, cadangan</p>
+          </div>
+        </a>
+
+        <a href="../settings-notifikasi-mobile/PengaturanNotifikasiMobile.html" class="w-full px-gutter-lg py-gutter-md flex items-center gap-gutter-lg text-left hover:bg-light-surface-container-low/60">
+          <span class="material-symbols-outlined text-[22px] text-light-on-surface-variant">notifications</span>
+          <div>
+            <p class="text-body-md text-light-on-surface font-semibold">Notifikasi &amp; PWA</p>
+            <p class="text-body-sm text-light-on-surface-variant">Pop-up pesan, nada dering, instalasi PWA</p>
+          </div>
+        </a>
+
+        <a href="../settings-perangkat-mobile/PengaturanPerangkatMobile.html" class="w-full px-gutter-lg py-gutter-md flex items-center gap-gutter-lg text-left hover:bg-light-surface-container-low/60">
+          <span class="material-symbols-outlined text-[22px] text-light-on-surface-variant">devices</span>
+          <div>
+            <p class="text-body-md text-light-on-surface font-semibold">Perangkat Tertaut</p>
+            <p class="text-body-sm text-light-on-surface-variant">2 perangkat aktif (Chrome &amp; PWA Desktop)</p>
+          </div>
+        </a>
+
+        <a href="../settings-penyimpanan-mobile/PengaturanPenyimpananMobile.html" class="w-full px-gutter-lg py-gutter-md flex items-center gap-gutter-lg text-left hover:bg-light-surface-container-low/60">
+          <span class="material-symbols-outlined text-[22px] text-light-on-surface-variant">data_usage</span>
+          <div>
+            <p class="text-body-md text-light-on-surface font-semibold">Penyimpanan dan data</p>
+            <p class="text-body-sm text-light-on-surface-variant">Penggunaan jaringan, unduh otomatis media</p>
+          </div>
+        </a>
+
+        <a href="../settings-bahasa-mobile/PengaturanBahasaMobile.html" class="w-full px-gutter-lg py-gutter-md flex items-center gap-gutter-lg text-left hover:bg-light-surface-container-low/60">
+          <span class="material-symbols-outlined text-[22px] text-light-on-surface-variant">language</span>
+          <div>
+            <p class="text-body-md text-light-on-surface font-semibold">Bahasa aplikasi</p>
+            <p class="text-body-sm text-light-on-surface-variant">Bahasa Indonesia</p>
+          </div>
+        </a>
+
+        <a href="../settings-bantuan-mobile/PengaturanBantuanMobile.html" class="w-full px-gutter-lg py-gutter-md flex items-center gap-gutter-lg text-left hover:bg-light-surface-container-low/60">
+          <span class="material-symbols-outlined text-[22px] text-light-on-surface-variant">help</span>
+          <div>
+            <p class="text-body-md text-light-on-surface font-semibold">Bantuan</p>
+            <p class="text-body-sm text-light-on-surface-variant">Pusat bantuan, hubungi Admin IT, kebijakan</p>
+          </div>
+        </a>
+
+        <a href="../auth-login-mobile/MasukMobile.html" class="w-full px-gutter-lg py-gutter-md flex items-center gap-gutter-lg text-left hover:bg-light-error-container/30">
+          <span class="material-symbols-outlined text-[22px] text-light-error">logout</span>
+          <p class="text-body-md text-light-error font-semibold">Keluar</p>
+        </a>
+      </main>
+    </div>
+
+    <!-- Sub-Menus Container (Every Menu Has Its Own Complete Sub-Menus) -->
+    <div id="mobile-settings-subpanels" hidden class="flex-1 bg-light-surface-container-low px-gutter-lg py-gutter-lg flex flex-col gap-gutter-md">
+
+      <!-- Sub-panel: Profil & Avatar -->
+      <section id="m-sub-profil" hidden class="m-subpanel bg-light-surface-container-lowest rounded-xl border border-light-outline-variant/60 p-gutter-lg flex flex-col gap-gutter-md">
+        <div class="flex items-center gap-gutter-md">
+          <div class="w-16 h-16 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center font-headline text-headline-md shrink-0">NP</div>
+          <button type="button" class="px-gutter-md py-gutter-xs rounded-full bg-light-secondary-container text-light-on-secondary-container text-label-md cursor-pointer">Ubah foto profil</button>
+        </div>
+        <label class="flex flex-col gap-1">
+          <span class="text-label-md text-light-on-surface">Nama lengkap</span>
+          <input type="text" value="Nadya Pratama" class="px-gutter-md py-gutter-sm rounded-md border border-light-outline-variant text-body-md">
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-label-md text-light-on-surface">Info / Bio</span>
+          <input type="text" value="Product Lead • Flow Era" class="px-gutter-md py-gutter-sm rounded-md border border-light-outline-variant text-body-md">
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="text-label-md text-light-on-surface">Email kantor</span>
+          <input type="email" value="nadya@flowera.id" readonly class="px-gutter-md py-gutter-sm rounded-md bg-light-surface-container-low border border-light-outline-variant text-body-md text-light-on-surface-variant">
+        </label>
+      </section>
+
+      <!-- Sub-panel: Akun -->
+      <section id="m-sub-akun" hidden class="m-subpanel bg-light-surface-container-lowest rounded-xl border border-light-outline-variant/60 divide-y divide-light-outline-variant/40 flex flex-col">
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Notifikasi keamanan</p><p class="text-body-sm text-light-on-surface-variant">Peringatan perubahan enkripsi</p></div>
+          <input type="checkbox" checked class="w-5 h-5 rounded border-light-outline-variant text-light-primary">
+        </div>
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Kunci sandi (Passkey)</p><p class="text-body-sm text-light-on-surface-variant">Aktif • Biometrik perangkat</p></div>
+          <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">chevron_right</span>
+        </div>
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Alamat email</p><p class="text-body-sm text-light-on-surface-variant">nadya@flowera.id</p></div>
+          <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">chevron_right</span>
+        </div>
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Verifikasi dua langkah</p><p class="text-body-sm text-success">Aktif (PIN 6 digit)</p></div>
+          <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">chevron_right</span>
+        </div>
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Minta info akun</p><p class="text-body-sm text-light-on-surface-variant">Ekspor laporan data akun</p></div>
+          <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">chevron_right</span>
+        </div>
+        <div class="p-gutter-lg flex items-center justify-between text-light-error">
+          <p class="text-body-md font-semibold">Hapus akun saya</p>
+          <span class="material-symbols-outlined text-[18px]">delete</span>
+        </div>
+      </section>
+
+      <!-- Sub-panel: Privasi -->
+      <section id="m-sub-privasi" hidden class="m-subpanel bg-light-surface-container-lowest rounded-xl border border-light-outline-variant/60 divide-y divide-light-outline-variant/40 flex flex-col">
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Terakhir dilihat &amp; online</p><p class="text-body-sm text-light-on-surface-variant">Semua rekan tim</p></div>
+          <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">chevron_right</span>
+        </div>
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Foto profil &amp; Info</p><p class="text-body-sm text-light-on-surface-variant">Semua rekan tim</p></div>
+          <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">chevron_right</span>
+        </div>
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Laporan dibaca</p><p class="text-body-sm text-light-on-surface-variant">Centang biru di obrolan pribadi</p></div>
+          <input type="checkbox" checked class="w-5 h-5 rounded border-light-outline-variant text-light-primary">
+        </div>
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Timer pesan default</p><p class="text-body-sm text-light-on-surface-variant">Mati</p></div>
+          <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">chevron_right</span>
+        </div>
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Kontak diblokir</p><p class="text-body-sm text-light-on-surface-variant">2 akun eksternal</p></div>
+          <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">chevron_right</span>
+        </div>
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Kunci aplikasi</p><p class="text-body-sm text-light-on-surface-variant">Biometrik / PIN aktif</p></div>
+          <input type="checkbox" checked class="w-5 h-5 rounded border-light-outline-variant text-light-primary">
+        </div>
+      </section>
+
+      <!-- Sub-panel: Chat -->
+      <section id="m-sub-chat" hidden class="m-subpanel bg-light-surface-container-lowest rounded-xl border border-light-outline-variant/60 divide-y divide-light-outline-variant/40 flex flex-col">
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Tema</p><p class="text-body-sm text-light-on-surface-variant">Terang Biru Minimalis</p></div>
+          <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">chevron_right</span>
+        </div>
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Wallpaper</p><p class="text-body-sm text-light-on-surface-variant">Biru Cerah Default</p></div>
+          <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">chevron_right</span>
+        </div>
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Enter untuk mengirim</p><p class="text-body-sm text-light-on-surface-variant">Tombol Enter mengirim pesan</p></div>
+          <input type="checkbox" checked class="w-5 h-5 rounded border-light-outline-variant text-light-primary">
+        </div>
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Ukuran font</p><p class="text-body-sm text-light-on-surface-variant">Sedang</p></div>
+          <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">chevron_right</span>
+        </div>
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Cadangan chat</p><p class="text-body-sm text-light-on-surface-variant">Hari ini, 02.00 WIB</p></div>
+          <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">chevron_right</span>
+        </div>
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Riwayat chat</p><p class="text-body-sm text-light-on-surface-variant">Ekspor, arsipkan, bersihkan chat</p></div>
+          <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">chevron_right</span>
+        </div>
+      </section>
+
+      <!-- Sub-panel: Notifikasi & PWA -->
+      <section id="m-sub-notifikasi" hidden class="m-subpanel bg-light-surface-container-lowest rounded-xl border border-light-outline-variant/60 divide-y divide-light-outline-variant/40 flex flex-col">
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Nada percakapan</p><p class="text-body-sm text-light-on-surface-variant">Putar suara pesan masuk</p></div>
+          <input type="checkbox" checked class="w-5 h-5 rounded border-light-outline-variant text-light-primary">
+        </div>
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Notifikasi pop-up</p><p class="text-body-sm text-light-on-surface-variant">Tampilkan spanduk pesan real-time</p></div>
+          <input type="checkbox" checked class="w-5 h-5 rounded border-light-outline-variant text-light-primary">
+        </div>
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Notifikasi grup</p><p class="text-body-sm text-light-on-surface-variant">Nada Biru • Getar default</p></div>
+          <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">chevron_right</span>
+        </div>
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Notifikasi panggilan</p><p class="text-body-sm text-light-on-surface-variant">Nada dering default</p></div>
+          <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">chevron_right</span>
+        </div>
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Aplikasi PWA</p><p class="text-body-sm text-success">Terpasang di layar utama</p></div>
+          <span class="px-gutter-sm py-0.5 rounded-full bg-success-container text-on-success-container text-label-md">Aktif</span>
+        </div>
+      </section>
+
+      <!-- Sub-panel: Perangkat Tertaut -->
+      <section id="m-sub-perangkat" hidden class="m-subpanel bg-light-surface-container-lowest rounded-xl border border-light-outline-variant/60 p-gutter-lg flex flex-col gap-gutter-md">
+        <button type="button" class="w-full py-gutter-sm rounded-full bg-light-primary text-light-on-primary text-label-lg cursor-pointer">Tautkan perangkat baru</button>
+        <div class="divide-y divide-light-outline-variant/40 flex flex-col">
+          <div class="py-gutter-sm flex items-center justify-between">
+            <div><p class="text-body-md font-semibold">Flow Era PWA Desktop</p><p class="text-body-sm text-success">Aktif sekarang</p></div>
+            <button type="button" class="text-label-md text-light-error cursor-pointer">Keluar</button>
+          </div>
+          <div class="py-gutter-sm flex items-center justify-between">
+            <div><p class="text-body-md font-semibold">Chrome Web (Linux)</p><p class="text-body-sm text-light-on-surface-variant">Terakhir aktif 14.10 WIB</p></div>
+            <button type="button" class="text-label-md text-light-error cursor-pointer">Keluar</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Sub-panel: Penyimpanan & Data -->
+      <section id="m-sub-penyimpanan" hidden class="m-subpanel bg-light-surface-container-lowest rounded-xl border border-light-outline-variant/60 divide-y divide-light-outline-variant/40 flex flex-col">
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Kelola penyimpanan</p><p class="text-body-sm text-light-primary tabular-nums">1.2 GB digunakan</p></div>
+          <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">chevron_right</span>
+        </div>
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Penggunaan jaringan</p><p class="text-body-sm text-light-on-surface-variant">340 MB terkirim • 890 MB diterima</p></div>
+          <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">chevron_right</span>
+        </div>
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Unduh otomatis di Wi-Fi</p><p class="text-body-sm text-light-on-surface-variant">Foto, audio, video, dokumen</p></div>
+          <input type="checkbox" checked class="w-5 h-5 rounded border-light-outline-variant text-light-primary">
+        </div>
+        <div class="p-gutter-lg flex items-center justify-between">
+          <div><p class="text-body-md font-semibold">Kualitas unggahan media</p><p class="text-body-sm text-light-on-surface-variant">Kualitas HD</p></div>
+          <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">chevron_right</span>
+        </div>
+      </section>
+
+      <!-- Sub-panel: Bahasa Aplikasi -->
+      <section id="m-sub-bahasa" hidden class="m-subpanel bg-light-surface-container-lowest rounded-xl border border-light-outline-variant/60 divide-y divide-light-outline-variant/40 flex flex-col">
+        <label class="p-gutter-lg flex items-center justify-between cursor-pointer">
+          <div><p class="text-body-md font-semibold">Bahasa Indonesia</p><p class="text-body-sm text-light-on-surface-variant">Bahasa perangkat</p></div>
+          <input type="radio" name="m-lang" checked class="text-light-primary">
+        </label>
+        <label class="p-gutter-lg flex items-center justify-between cursor-pointer">
+          <div><p class="text-body-md font-semibold">English</p><p class="text-body-sm text-light-on-surface-variant">English (US)</p></div>
+          <input type="radio" name="m-lang" class="text-light-primary">
+        </label>
+      </section>
+
+      <!-- Sub-panel: Bantuan -->
+      <section id="m-sub-bantuan" hidden class="m-subpanel bg-light-surface-container-lowest rounded-xl border border-light-outline-variant/60 divide-y divide-light-outline-variant/40 flex flex-col">
+        <div class="p-gutter-lg flex items-center justify-between"><p class="text-body-md font-semibold">Pusat bantuan</p><span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">chevron_right</span></div>
+        <div class="p-gutter-lg flex items-center justify-between"><p class="text-body-md font-semibold">Hubungi Admin IT</p><span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">chevron_right</span></div>
+        <div class="p-gutter-lg flex items-center justify-between"><p class="text-body-md font-semibold">Ketentuan &amp; Kebijakan Privasi</p><span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">chevron_right</span></div>
+        <div class="p-gutter-lg flex items-center justify-between"><p class="text-body-md text-light-on-surface-variant">Info aplikasi</p><span class="font-mono text-mono-sm">v2.4.0 PWA</span></div>
+      </section>
+
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var home = document.getElementById('mobile-settings-home');
+      var subWrap = document.getElementById('mobile-settings-subpanels');
+      var backHome = document.getElementById('m-back-home');
+      var backList = document.getElementById('m-back-list');
+      var headerTitle = document.getElementById('m-header-title');
+      var panels = document.querySelectorAll('.m-subpanel');
+
+      document.querySelectorAll('.mobile-settings-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          var target = btn.getAttribute('data-mobile-panel');
+          var titleText = btn.getAttribute('data-panel-title') || 'Pengaturan';
+          panels.forEach(function (p) {
+            if (p.id === 'm-sub-' + target) p.removeAttribute('hidden');
+            else p.setAttribute('hidden', '');
+          });
+          if (home) home.setAttribute('hidden', '');
+          if (subWrap) subWrap.removeAttribute('hidden');
+          if (backHome) backHome.setAttribute('hidden', '');
+          if (backList) backList.removeAttribute('hidden');
+          if (headerTitle) headerTitle.textContent = titleText;
+        });
+      });
+
+      if (backList) {
+        backList.addEventListener('click', function () {
+          if (subWrap) subWrap.setAttribute('hidden', '');
+          if (home) home.removeAttribute('hidden');
+          if (backList) backList.setAttribute('hidden', '');
+          if (backHome) backHome.removeAttribute('hidden');
+          if (headerTitle) headerTitle.textContent = 'Pengaturan';
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>

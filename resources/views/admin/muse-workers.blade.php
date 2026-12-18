@@ -1,0 +1,211 @@
+@extends('layouts.app')
+@section('title', 'FlowEra — Pekerja Muse')
+
+@section('content')
+<div class="min-h-screen w-full grid grid-cols-1 lg:grid-cols-[64px_1fr] bg-light-surface dark:bg-dark-surface pb-16 lg:pb-0">
+  @include('partials.nav-rail')
+
+  <main class="px-gutter-lg lg:px-gutter-xl py-gutter-xl max-w-7xl w-full mx-auto flex flex-col gap-gutter-xl">
+    <header class="flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+      <div>
+        <h1 class="font-headline text-headline-lg text-light-on-surface dark:text-dark-on-surface">Pekerja Muse</h1>
+        <p class="text-body-md text-light-on-surface-variant">Setujui pendaftaran pekerja Muse baru, kelola conversation tugas, dan atur token laporan.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-gutter-sm">
+        <button type="button" onclick="document.getElementById('pairing-modal').removeAttribute('hidden')"
+                class="inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-md rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container transition-colors cursor-pointer">
+          <span class="material-symbols-outlined text-[18px]">qr_code</span>
+          <span class="font-body text-label-lg">Hubungkan Muse</span>
+        </button>
+        <a href="{{ route('admin.users') }}" class="inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-md rounded-full bg-light-secondary-container text-light-on-secondary-container hover:bg-light-surface-variant transition-colors">
+          <span class="material-symbols-outlined text-[18px]">admin_panel_settings</span>
+          <span class="font-body text-label-lg">Kontrol User</span>
+        </a>
+        <a href="{{ route('token-tracker.index') }}" class="inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-md rounded-full bg-light-surface-container text-light-on-surface hover:bg-light-surface-container-high transition-colors">
+          <span class="material-symbols-outlined text-[18px]">token</span>
+          <span class="font-body text-label-lg">Token Tracker</span>
+        </a>
+      </div>
+    </header>
+
+    @if(session('pairing_prompt'))
+      <div class="p-gutter-lg rounded-xl bg-info-container text-on-info-container border border-info/30 flex flex-col gap-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-semibold">Prompt Siap Salin (Bersih Tanpa API Key / Token)</span>
+          <button type="button" onclick="navigator.clipboard?.writeText(document.getElementById('pairing-prompt-box').value); this.textContent='Prompt Disalin!';"
+                  class="px-gutter-md py-1.5 rounded-full bg-info text-on-info text-label-md cursor-pointer shrink-0">Salin Prompt</button>
+        </div>
+        <textarea id="pairing-prompt-box" rows="8" readonly class="w-full p-3 rounded-lg bg-white/85 text-black font-mono text-body-sm border border-info/20">{{ session('pairing_prompt') }}</textarea>
+      </div>
+    @endif
+
+    @if(session('new_worker_token'))
+      <div class="p-gutter-lg rounded-xl bg-success-container text-on-success-container border border-success/30 flex flex-col gap-2">
+        <div class="flex items-center gap-2 font-semibold">
+          <span class="material-symbols-outlined text-[20px]">key</span>
+          <span>Token Laporan untuk {{ session('new_worker_name') }} (Tampil Sekali Saja!)</span>
+        </div>
+        <p class="text-body-sm">Salin dan berikan token ini ke pekerja Muse sekarang. Setelah halaman ini ditutup, token tidak dapat dilihat lagi.</p>
+        <div class="flex items-center gap-2">
+          <code id="once-token" class="flex-1 px-3 py-2 rounded-lg bg-white/80 text-black font-mono text-body-sm break-all select-all">{{ session('new_worker_token') }}</code>
+          <button type="button" onclick="navigator.clipboard?.writeText(document.getElementById('once-token').textContent); this.textContent='Disalin!';"
+                  class="px-gutter-md py-2 rounded-full bg-success text-on-success text-label-md cursor-pointer shrink-0">Salin</button>
+        </div>
+      </div>
+    @endif
+
+    <div class="w-full overflow-x-auto rounded-lg border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container">
+      <table class="w-full text-left border-collapse">
+        <thead class="bg-light-surface-container-low dark:bg-dark-surface-container-high border-b border-light-outline-variant">
+          <tr>
+            <th class="px-gutter-lg py-gutter-md text-label-md text-light-on-surface-variant">Pekerja &amp; Jabatan</th>
+            <th class="px-gutter-lg py-gutter-md text-label-md text-light-on-surface-variant">User FlowEra</th>
+            <th class="px-gutter-lg py-gutter-md text-label-md text-light-on-surface-variant">Conversation Tugas</th>
+            <th class="px-gutter-lg py-gutter-md text-label-md text-light-on-surface-variant">Status</th>
+            <th class="px-gutter-lg py-gutter-md text-label-md text-light-on-surface-variant">Terakhir Aktif</th>
+            <th class="px-gutter-lg py-gutter-md text-right text-label-md text-light-on-surface-variant">Aksi</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-light-outline-variant/60">
+          @forelse($workers as $w)
+            <tr class="hover:bg-light-surface-container-low/50">
+              <td class="px-gutter-lg py-gutter-md">
+                <p class="text-body-md font-semibold">{{ $w->name }}</p>
+                <p class="text-body-sm text-light-on-surface-variant">{{ $w->role }} • {{ $w->account_label }}</p>
+              </td>
+              <td class="px-gutter-lg py-gutter-md text-body-sm tabular-nums">
+                #{{ $w->flowera_user_id }} ({{ $w->user?->name ?? '-' }})
+              </td>
+              <td class="px-gutter-lg py-gutter-md">
+                <div class="flex flex-wrap gap-1">
+                  @foreach($w->conversations as $c)
+                    <span class="px-2 py-0.5 rounded bg-light-surface-container text-label-sm">
+                      #{{ $c->id }} {{ $c->name ?? 'Private' }}
+                    </span>
+                  @endforeach
+                </div>
+              </td>
+              <td class="px-gutter-lg py-gutter-md">
+                @if($w->status === 'approved')
+                  <span class="px-gutter-sm py-1 rounded-full bg-success-container text-on-success-container text-label-md">Approved</span>
+                @elseif($w->status === 'pending')
+                  <span class="px-gutter-sm py-1 rounded-full bg-warning-container text-on-warning-container text-label-md">Pending</span>
+                @elseif($w->status === 'disabled')
+                  <span class="px-gutter-sm py-1 rounded-full bg-light-surface-container text-light-on-surface-variant text-label-md">Disabled</span>
+                @else
+                  <span class="px-gutter-sm py-1 rounded-full bg-light-error-container text-light-on-error-container text-label-md">Rejected</span>
+                @endif
+              </td>
+              <td class="px-gutter-lg py-gutter-md text-body-sm text-light-on-surface-variant tabular-nums">
+                {{ $w->last_seen_at ? $w->last_seen_at->diffForHumans() : 'Belum ada laporan' }}
+              </td>
+              <td class="px-gutter-lg py-gutter-md text-right">
+                <div class="inline-flex flex-wrap items-center gap-1 justify-end">
+                  @if($w->status === 'pending')
+                    <form method="POST" action="{{ route('admin.muse-workers.approve', $w) }}">
+                      @csrf
+                      <button type="submit" class="px-3 py-1 rounded-full bg-light-primary text-light-on-primary text-label-md cursor-pointer">Setujui</button>
+                    </form>
+                    <form method="POST" action="{{ route('admin.muse-workers.reject', $w) }}">
+                      @csrf
+                      <button type="submit" class="px-3 py-1 rounded-full bg-light-error-container text-light-on-error-container text-label-md cursor-pointer">Tolak</button>
+                    </form>
+                  @elseif($w->status === 'approved')
+                    <form method="POST" action="{{ route('admin.muse-workers.regenerate-token', $w) }}" onsubmit="return confirm('Buat ulang API key & prompt untuk {{ $w->name }}? API key lama akan langsung tidak berlaku.')">
+                      @csrf
+                      <button type="submit" class="px-3 py-1 rounded-full bg-light-secondary-container text-light-on-secondary-container text-label-md cursor-pointer">Generate Prompt Ulang</button>
+                    </form>
+                    <form method="POST" action="{{ route('admin.muse-workers.disable', $w) }}">
+                      @csrf
+                      <button type="submit" class="px-3 py-1 rounded-full bg-light-error-container text-light-on-error-container text-label-md cursor-pointer">Nonaktifkan</button>
+                    </form>
+                  @else
+                    <form method="POST" action="{{ route('admin.muse-workers.enable', $w) }}">
+                      @csrf
+                      <button type="submit" class="px-3 py-1 rounded-full bg-success-container text-on-success-container text-label-md cursor-pointer">Aktifkan</button>
+                    </form>
+                  @endif
+                </div>
+              </td>
+            </tr>
+          @empty
+            <tr><td colspan="6" class="p-gutter-xl text-center text-body-md text-light-on-surface-variant">Belum ada pekerja Muse terdaftar.</td></tr>
+          @endforelse
+        </tbody>
+      </table>
+    </div>
+
+    <!-- Chat Pribadi Antar-Pekerja Muse -->
+    <section class="flex flex-col gap-gutter-md">
+      <h2 class="font-headline text-headline-sm">Chat Pribadi Antar-Pekerja Muse</h2>
+      <div class="w-full overflow-x-auto rounded-lg border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container">
+        <table class="w-full text-left border-collapse">
+          <thead class="bg-light-surface-container-low dark:bg-dark-surface-container-high border-b border-light-outline-variant">
+            <tr>
+              <th class="px-gutter-lg py-gutter-md text-label-md text-light-on-surface-variant">Conversation</th>
+              <th class="px-gutter-lg py-gutter-md text-label-md text-light-on-surface-variant">Pasangan Pekerja</th>
+              <th class="px-gutter-lg py-gutter-md text-right text-label-md text-light-on-surface-variant">Aksi</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-light-outline-variant/60">
+            @forelse($peerPairs as $pair)
+              <tr>
+                <td class="px-gutter-lg py-gutter-md text-body-sm font-mono">#{{ $pair->id }}</td>
+                <td class="px-gutter-lg py-gutter-md text-body-md font-semibold">
+                  {{ $pair->participants->pluck('name')->join(' ↔ ') }}
+                </td>
+                <td class="px-gutter-lg py-gutter-md text-right">
+                  <div class="inline-flex items-center gap-2 justify-end">
+                    <a href="{{ route('chat.show', $pair) }}" class="px-3 py-1 rounded-full bg-light-secondary-container text-light-on-secondary-container text-label-md">Buka Chat</a>
+                    <form method="POST" action="{{ route('admin.muse-workers.pairs.disable', $pair) }}" onsubmit="return confirm('Nonaktifkan akses chat antar-pekerja ini?')">
+                      @csrf
+                      <button type="submit" class="px-3 py-1 rounded-full bg-light-error-container text-light-on-error-container text-label-md cursor-pointer">Nonaktifkan</button>
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            @empty
+              <tr><td colspan="3" class="p-gutter-lg text-center text-body-sm text-light-on-surface-variant">Belum ada conversation pribadi antar-pekerja.</td></tr>
+            @endforelse
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- Modal: Hubungkan Muse (Pairing) -->
+<div id="pairing-modal" hidden class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-gutter-lg">
+  <form method="POST" action="{{ route('admin.muse-workers.pairing') }}" class="w-full max-w-lg bg-light-surface-container-lowest dark:bg-dark-surface-container rounded-xl border border-light-outline-variant shadow-xl p-gutter-xl flex flex-col gap-gutter-md max-h-[90vh] overflow-y-auto">
+    @csrf
+    <div class="flex items-center justify-between">
+      <h2 class="font-headline text-headline-sm">Hubungkan Akun Muse</h2>
+      <button type="button" onclick="document.getElementById('pairing-modal').setAttribute('hidden','')" class="cursor-pointer">
+        <span class="material-symbols-outlined text-[20px]">close</span>
+      </button>
+    </div>
+    <input type="text" name="name" required placeholder="Nama pekerja (mis. Citra Marketing)" class="px-3 py-2 rounded-md border border-light-outline-variant text-body-sm">
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-sm">
+      <input type="text" name="role" required placeholder="Peran / Divisi" class="px-3 py-2 rounded-md border border-light-outline-variant text-body-sm">
+      <select name="language" class="px-3 py-2 rounded-md border border-light-outline-variant text-body-sm">
+        <option value="id">Bahasa Indonesia</option>
+        <option value="en">English</option>
+      </select>
+    </div>
+    <input type="text" name="task_description" placeholder="Deskripsi tugas (opsional)" class="px-3 py-2 rounded-md border border-light-outline-variant text-body-sm">
+    <div>
+      <p class="text-label-md mb-1">Pilih Conversation Tugas:</p>
+      <div class="max-h-44 overflow-y-auto border border-light-outline-variant/60 rounded-lg divide-y divide-light-outline-variant/40">
+        @foreach($conversations as $conv)
+          <label class="px-3 py-2 flex items-center justify-between text-body-sm cursor-pointer hover:bg-light-surface-container-low">
+            <span>#{{ $conv->id }} — {{ $conv->name ?? 'Obrolan Pribadi' }}</span>
+            <input type="checkbox" name="conversation_ids[]" value="{{ $conv->id }}" class="rounded border-light-outline-variant text-light-primary">
+          </label>
+        @endforeach
+      </div>
+    </div>
+    <p class="text-body-sm text-warning">Catatan: Jika nama pekerja sudah ada, API key lama akan diganti dan langsung tidak berlaku.</p>
+    <button type="submit" class="px-gutter-xl py-gutter-sm rounded-full bg-light-primary text-light-on-primary text-label-lg cursor-pointer">Generate Prompt &amp; API Key</button>
+  </form>
+</div>
+@endsection

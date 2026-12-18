@@ -1,0 +1,587 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Events\MessageSent;
+use App\Events\MessagesRead;
+use App\Models\Conversation;
+use App\Models\ConversationParticipant;
+use App\Models\Message;
+use App\Models\User;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\View\View;
+
+class ChatController extends Controller
+{
+    public function index(Request $request, ?Conversation $conversation = null): View
+    {
+        $user = $request->user();
+        $filter = $request->query('filter', 'all');
+        $search = trim((string) $request->query('search', ''));
+
+        $conversationsQuery = $user->conversations()
+            ->with(['participants', 'latestMessage.sender'])
+            ->orderByDesc('last_message_at')
+            ->orderByDesc('conversations.updated_at');
+
+        $allConversations = $conversationsQuery->get();
+
+        $archivedCount = $allConversations->filter(fn ($c) => (bool) $c->pivot->is_archived)->count();
+        $totalUnreadCount = $allConversations->sum(fn ($c) => (int) $c->pivot->unread_count);
+
+        $filteredConversations = $allConversations->filter(function (Conversation $conv) use ($filter, $search, $user) {
+            $isArchived = (bool) $conv->pivot->is_archived;
+
+            if ($filter === 'archived') {
+                if (! $isArchived) {
+                    return false;
+                }
+            } else {
+                if ($isArchived) {
+                    return false;
+                }
+            }
+
+            if ($filter === 'unread' && (int) $conv->pivot->unread_count === 0) {
+                return false;
+            }
+            if ($filter === 'favorite' && ! $conv->pivot->is_favorite) {
+                return false;
+            }
+            if ($filter === 'group' && ! $conv->isGroup()) {
+                return false;
+            }
+
+            if ($search !== '') {
+                $name = mb_strtolower($conv->displayNameFor($user->id));
+                $lastBody = mb_strtolower($conv->latestMessage?->body ?? '');
+                if (! str_contains($name, mb_strtolower($search)) && ! str_contains($lastBody, mb_strtolower($search))) {
+                    return false;
+                }
+            }
+
+            return true;
+        })->values();
+
+        // Active conversation
+        $activeConversation = $conversation;
+        if ($activeConversation) {
+            abort_unless(
+                $activeConversation->participants()->where('users.id', $user->id)->exists(),
+                403
+            );
+        } elseif ($filteredConversations->isNotEmpty()) {
+            $activeConversation = $filteredConversations->first();
+        }
+
+        $messages = collect();
+        $activeParticipant = null;
+        $isBlocked = false;
+
+        if ($activeConversation) {
+            $activeConversation->load(['participants', 'creator']);
+            $activeParticipant = $activeConversation->participantRecords()
+                ->where('user_id', $user->id)
+                ->first();
+
+            if ($activeParticipant && $activeParticipant->unread_count > 0) {
+                $activeParticipant->update([
+                    'unread_count' => 0,
+                    'last_read_at' => now(),
+                ]);
+                $updated = $activeConversation->messages()
+                    ->where('sender_id', '!=', $user->id)
+                    ->whereNull('read_at')
+                    ->update(['read_at' => now()]);
+                if ($updated > 0) {
+                    try {
+                        broadcast(new MessagesRead($activeConversation->id, $user->id, now()->toIso8601String()))->toOthers();
+                    } catch (\Throwable $e) {
+                    }
+                }
+            }
+
+            $msgQuery = $activeConversation->messages()->with(['sender', 'replyTo.sender', 'starredBy']);
+            $chatSearch = trim((string) $request->query('chat_search', ''));
+            if ($chatSearch !== '') {
+                $msgQuery->where('body', 'like', '%' . $chatSearch . '%');
+            }
+            $messages = $msgQuery->reorder('id', 'desc')->take(40)->get()->reverse()->values();
+
+            if (! $activeConversation->isGroup()) {
+                $other = $activeConversation->otherParticipant($user->id);
+                if ($other) {
+                    $isBlocked = $user->hasBlocked($other->id) || $other->hasBlocked($user->id);
+                }
+            }
+        }
+
+        $starredMessages = $user->starredMessages()
+            ->with(['sender', 'conversation.participants'])
+            ->latest('message_stars.created_at')
+            ->take(20)
+            ->get();
+
+        $availableContacts = User::where('id', '!=', $user->id)
+            ->where('status', 'aktif')
+            ->orderBy('name')
+            ->get();
+
+        return view('chat.index', [
+            'user' => $user,
+            'settings' => $user->getOrCreateSettings(),
+            'conversations' => $filteredConversations,
+            'activeConversation' => $activeConversation,
+            'activeParticipant' => $activeParticipant,
+            'messages' => $messages,
+            'filter' => $filter,
+            'search' => $search,
+            'archivedCount' => $archivedCount,
+            'totalUnreadCount' => $totalUnreadCount,
+            'availableContacts' => $availableContacts,
+            'starredMessages' => $starredMessages,
+            'isBlocked' => $isBlocked,
+            'isRoomRoute' => $conversation !== null,
+        ]);
+    }
+
+    public function showJson(Request $request, Conversation $conversation): JsonResponse
+    {
+        $user = $request->user();
+        $participant = $conversation->participantRecords()->where('user_id', $user->id)->first();
+        abort_unless($participant !== null, 403);
+
+        $conversation->load(['participants', 'creator']);
+
+        if ($participant->unread_count > 0) {
+            $participant->update([
+                'unread_count' => 0,
+                'last_read_at' => now(),
+            ]);
+            $updated = $conversation->messages()
+                ->where('sender_id', '!=', $user->id)
+                ->whereNull('read_at')
+                ->update(['read_at' => now()]);
+            if ($updated > 0) {
+                try {
+                    broadcast(new MessagesRead($conversation->id, $user->id, now()->toIso8601String()))->toOthers();
+                } catch (\Throwable $e) {
+                }
+            }
+        }
+
+        $messages = $conversation->messages()
+            ->with(['sender', 'replyTo.sender', 'starredBy'])
+            ->reorder('id', 'desc')
+            ->take(40)
+            ->get()
+            ->reverse()
+            ->values();
+
+        $otherUser = $conversation->otherParticipant($user->id);
+        $isBlocked = false;
+        if (! $conversation->isGroup() && $otherUser) {
+            $isBlocked = $user->hasBlocked($otherUser->id) || $otherUser->hasBlocked($user->id);
+        }
+
+        $onlineCount = $conversation->participants->where('is_online', true)->count();
+        $subtitle = $conversation->isGroup()
+            ? "{$conversation->participants->count()} anggota • {$onlineCount} online • klik info grup"
+            : ($otherUser?->is_online
+                ? 'online • klik info kontak'
+                : 'terakhir dilihat ' . ($otherUser?->last_seen_at?->diffForHumans() ?? 'baru saja'));
+
+        $headerLink = $conversation->isGroup()
+            ? route('groups.show', $conversation)
+            : ($otherUser ? route('contacts.show', $otherUser) : '#');
+
+        return response()->json([
+            'id' => $conversation->id,
+            'is_group' => $conversation->isGroup(),
+            'group_members' => $conversation->isGroup()
+                ? $conversation->participants->where('id', '!=', $user->id)->map(fn ($p) => [
+                    'id' => $p->id,
+                    'name' => $p->name,
+                    'initials' => $p->initials,
+                    'division' => $p->division,
+                ])->values()
+                : [],
+            'name' => $conversation->displayNameFor($user->id),
+            'initials' => $conversation->displayInitialsFor($user->id),
+            'subtitle' => $subtitle,
+            'is_online' => ! $conversation->isGroup() && ($otherUser?->is_online ?? false),
+            'header_link' => $headerLink,
+            'is_blocked' => $isBlocked,
+            'can_send' => ! $isBlocked && (! $conversation->isGroup() || $conversation->members_can_send || $participant->role === 'admin'),
+            'participant' => [
+                'is_muted' => (bool) $participant->is_muted,
+                'is_favorite' => (bool) $participant->is_favorite,
+                'is_archived' => (bool) $participant->is_archived,
+            ],
+            'messages' => $messages->map(fn (Message $m) => $this->formatMessage($m, $user->id))->values(),
+        ]);
+    }
+
+    public function startPrivate(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'user_id' => ['required', 'integer', 'exists:users,id'],
+        ]);
+
+        $currentUser = $request->user();
+        $targetUser = User::findOrFail($data['user_id']);
+
+        if ($targetUser->id === $currentUser->id) {
+            return redirect()->route('chat.index');
+        }
+
+        $existing = Conversation::where('type', 'private')
+            ->whereHas('participants', fn ($q) => $q->where('users.id', $currentUser->id))
+            ->whereHas('participants', fn ($q) => $q->where('users.id', $targetUser->id))
+            ->first();
+
+        if ($existing) {
+            $existing->participantRecords()
+                ->where('user_id', $currentUser->id)
+                ->update(['is_archived' => false]);
+
+            return redirect()->route('chat.show', $existing);
+        }
+
+        $conversation = Conversation::create([
+            'type' => 'private',
+            'created_by' => $currentUser->id,
+            'disappearing_timer' => $currentUser->getOrCreateSettings()->default_disappearing_timer ?? 'off',
+            'last_message_at' => now(),
+        ]);
+
+        $conversation->participants()->attach([
+            $currentUser->id => ['role' => 'member', 'joined_at' => now()],
+            $targetUser->id => ['role' => 'member', 'joined_at' => now()],
+        ]);
+
+        // Auto-register private conversation if either participant is an approved Muse worker
+        if (\Illuminate\Support\Facades\Schema::hasTable('muse_workers')) {
+            $workers = \App\Models\MuseWorker::where('status', 'approved')
+                ->whereIn('flowera_user_id', [$currentUser->id, $targetUser->id])
+                ->get();
+            foreach ($workers as $worker) {
+                if (! $worker->allConversations()->where('conversations.id', $conversation->id)->exists()) {
+                    $worker->allConversations()->attach($conversation->id, ['is_disabled' => false]);
+                }
+            }
+        }
+
+        return redirect()->route('chat.show', $conversation);
+    }
+
+    public function sendMessage(Request $request, Conversation $conversation): JsonResponse|RedirectResponse
+    {
+        $user = $request->user();
+        $participant = $conversation->participantRecords()->where('user_id', $user->id)->first();
+        abort_unless($participant !== null, 403);
+
+        if ($conversation->isGroup() && ! $conversation->members_can_send && $participant->role !== 'admin') {
+            return $this->errorResponse($request, 'Hanya admin grup yang diizinkan mengirim pesan.');
+        }
+
+        if (! $conversation->isGroup()) {
+            $other = $conversation->otherParticipant($user->id);
+            if ($other && ($user->hasBlocked($other->id) || $other->hasBlocked($user->id))) {
+                return $this->errorResponse($request, 'Tidak dapat mengirim pesan karena kontak diblokir.');
+            }
+        }
+
+        $data = $request->validate([
+            'body' => ['nullable', 'string', 'max:5000'],
+            'reply_to_id' => ['nullable', 'integer', 'exists:messages,id'],
+            'attachment' => ['nullable', 'file', 'max:10240'],
+        ]);
+
+        if (empty(trim((string) ($data['body'] ?? ''))) && ! $request->hasFile('attachment')) {
+            return $this->errorResponse($request, 'Pesan atau lampiran tidak boleh kosong.');
+        }
+
+        $attachmentData = [];
+        if ($request->hasFile('attachment')) {
+            $file = $request->file('attachment');
+            $path = $file->store('attachments', 'public');
+            $attachmentData = [
+                'attachment_path' => $path,
+                'attachment_name' => $file->getClientOriginalName(),
+                'attachment_type' => $file->getMimeType(),
+                'attachment_size' => $file->getSize(),
+            ];
+        }
+
+        $message = Message::create(array_merge([
+            'conversation_id' => $conversation->id,
+            'sender_id' => $user->id,
+            'reply_to_id' => $data['reply_to_id'] ?? null,
+            'body' => trim((string) ($data['body'] ?? '')) ?: null,
+        ], $attachmentData));
+
+        $conversation->update(['last_message_at' => now()]);
+
+        // Increment unread_count for other participants
+        $conversation->participantRecords()
+            ->where('user_id', '!=', $user->id)
+            ->increment('unread_count');
+
+        $message->load(['sender', 'replyTo.sender']);
+        $formatted = $this->formatMessage($message, $user->id);
+
+        try {
+            broadcast(new MessageSent($conversation, $message, $formatted))->toOthers();
+        } catch (\Throwable $e) {
+        }
+
+        \App\Services\MuseWebhook::messageCreated($message, $conversation, $user);
+        app(\App\Services\WebPushService::class)->sendNewMessageNotification($conversation, $message, $user);
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'message' => $formatted,
+            ]);
+        }
+
+        return redirect()->route('chat.show', $conversation);
+    }
+
+    public function loadOlderMessages(Request $request, Conversation $conversation): JsonResponse
+    {
+        $user = $request->user();
+        $participant = $conversation->participantRecords()->where('user_id', $user->id)->first();
+        abort_unless($participant !== null, 403);
+
+        $beforeId = (int) $request->query('before_id', 0);
+        $limit = min(50, max(10, (int) $request->query('limit', 30)));
+
+        $messages = $conversation->messages()
+            ->where('id', '<', $beforeId)
+            ->with(['sender', 'replyTo.sender', 'starredBy'])
+            ->reorder('id', 'desc')
+            ->take($limit)
+            ->get()
+            ->reverse()
+            ->values();
+
+        return response()->json([
+            'messages' => $messages->map(fn (Message $m) => $this->formatMessage($m, $user->id))->values(),
+            'has_more' => $messages->count() === $limit,
+        ]);
+    }
+
+    public function markAsRead(Request $request, Conversation $conversation): JsonResponse
+    {
+        $user = $request->user();
+        $participant = $conversation->participantRecords()->where('user_id', $user->id)->first();
+        abort_unless($participant !== null, 403);
+
+        $participant->update([
+            'unread_count' => 0,
+            'last_read_at' => now(),
+        ]);
+
+        $updated = $conversation->messages()
+            ->where('sender_id', '!=', $user->id)
+            ->whereNull('read_at')
+            ->update(['read_at' => now()]);
+
+        if ($updated > 0) {
+            try {
+                broadcast(new MessagesRead($conversation->id, $user->id, now()->toIso8601String()))->toOthers();
+            } catch (\Throwable $e) {
+            }
+        }
+
+        return response()->json(['ok' => true]);
+    }
+
+    public function pollMessages(Request $request, Conversation $conversation): JsonResponse
+    {
+        $user = $request->user();
+        $participant = $conversation->participantRecords()->where('user_id', $user->id)->first();
+        abort_unless($participant !== null, 403);
+
+        $afterId = (int) $request->query('after_id', 0);
+
+        $newMessages = $conversation->messages()
+            ->where('id', '>', $afterId)
+            ->with(['sender', 'replyTo.sender', 'starredBy'])
+            ->get();
+
+        if ($newMessages->where('sender_id', '!=', $user->id)->isNotEmpty()) {
+            $participant->update(['unread_count' => 0, 'last_read_at' => now()]);
+        }
+
+        // Latest unread message from OTHER conversations for popup toast
+        $otherUnread = ConversationParticipant::where('user_id', $user->id)
+            ->where('conversation_id', '!=', $conversation->id)
+            ->where('unread_count', '>', 0)
+            ->where('is_muted', false)
+            ->with(['conversation.latestMessage.sender'])
+            ->orderByDesc('updated_at')
+            ->first();
+
+        $toast = null;
+        if ($otherUnread && $otherUnread->conversation?->latestMessage) {
+            $latest = $otherUnread->conversation->latestMessage;
+            if ($latest->sender_id !== $user->id) {
+                $toast = [
+                    'conversation_id' => $otherUnread->conversation_id,
+                    'sender_name' => $latest->sender->name,
+                    'body' => $latest->body ?? 'Mengirim lampiran',
+                    'time' => $latest->created_at->format('H.i'),
+                ];
+            }
+        }
+
+        return response()->json([
+            'messages' => $newMessages->map(fn (Message $m) => $this->formatMessage($m, $user->id))->values(),
+            'toast' => $toast,
+        ]);
+    }
+
+    public function pollList(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $conversations = $user->conversations()
+            ->with(['participants', 'latestMessage.sender'])
+            ->orderByDesc('last_message_at')
+            ->orderByDesc('conversations.updated_at')
+            ->get()
+            ->filter(fn (Conversation $c) => ! $c->pivot->is_archived)
+            ->values();
+
+        return response()->json([
+            'conversations' => $conversations->map(function (Conversation $conv) use ($user) {
+                $lastMsg = $conv->latestMessage;
+                $lastTime = $lastMsg?->created_at?->isToday()
+                    ? $lastMsg->created_at->format('H.i')
+                    : ($lastMsg?->created_at?->isYesterday() ? 'Kemarin' : ($lastMsg?->created_at?->format('d/m') ?? ''));
+                $preview = 'Belum ada pesan';
+                if ($lastMsg) {
+                    $prefix = ($conv->isGroup() && $lastMsg->sender_id !== $user->id)
+                        ? explode(' ', $lastMsg->sender->name)[0] . ': '
+                        : '';
+                    $preview = $prefix . ($lastMsg->body ?? ($lastMsg->attachment_name ? '📎 ' . $lastMsg->attachment_name : 'Mulai obrolan'));
+                }
+
+                return [
+                    'id' => $conv->id,
+                    'last_time' => $lastTime,
+                    'preview' => $preview,
+                    'unread_count' => (int) $conv->pivot->unread_count,
+                ];
+            }),
+        ]);
+    }
+
+    public function toggleMute(Request $request, Conversation $conversation): RedirectResponse
+    {
+        $participant = $conversation->participantRecords()->where('user_id', $request->user()->id)->firstOrFail();
+        $participant->update(['is_muted' => ! $participant->is_muted]);
+
+        return back()->with('status', $participant->is_muted ? 'Notifikasi obrolan dibisukan.' : 'Notifikasi obrolan diaktifkan.');
+    }
+
+    public function toggleArchive(Request $request, Conversation $conversation): RedirectResponse
+    {
+        $participant = $conversation->participantRecords()->where('user_id', $request->user()->id)->firstOrFail();
+        $participant->update(['is_archived' => ! $participant->is_archived]);
+
+        return redirect()->route('chat.index')->with('status', $participant->is_archived ? 'Obrolan diarsipkan.' : 'Obrolan dikeluarkan dari arsip.');
+    }
+
+    public function toggleFavorite(Request $request, Conversation $conversation): RedirectResponse
+    {
+        $participant = $conversation->participantRecords()->where('user_id', $request->user()->id)->firstOrFail();
+        $participant->update(['is_favorite' => ! $participant->is_favorite]);
+
+        return back()->with('status', $participant->is_favorite ? 'Ditambahkan ke favorit.' : 'Dihapus dari favorit.');
+    }
+
+    public function markUnread(Request $request, Conversation $conversation): RedirectResponse
+    {
+        $participant = $conversation->participantRecords()->where('user_id', $request->user()->id)->firstOrFail();
+        $participant->update(['unread_count' => max(1, $participant->unread_count)]);
+
+        return redirect()->route('chat.index')->with('status', 'Obrolan ditandai belum dibaca.');
+    }
+
+    public function clearChat(Request $request, Conversation $conversation): RedirectResponse
+    {
+        $participant = $conversation->participantRecords()->where('user_id', $request->user()->id)->firstOrFail();
+        $conversation->messages()->delete();
+
+        return redirect()->route('chat.show', $conversation)->with('status', 'Riwayat pesan obrolan telah dibersihkan.');
+    }
+
+    public function deleteChat(Request $request, Conversation $conversation): RedirectResponse
+    {
+        $user = $request->user();
+        $conversation->participantRecords()->where('user_id', $user->id)->firstOrFail();
+        $conversation->participants()->detach($user->id);
+
+        if ($conversation->participants()->count() === 0) {
+            $conversation->messages()->delete();
+            $conversation->delete();
+        }
+
+        return redirect()->route('chat.index')->with('status', 'Obrolan berhasil dihapus.');
+    }
+
+    public function toggleStar(Request $request, Message $message): JsonResponse|RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($message->conversation->participants()->where('users.id', $user->id)->exists(), 403);
+
+        $starred = $user->starredMessages()->where('message_id', $message->id)->exists();
+        if ($starred) {
+            $user->starredMessages()->detach($message->id);
+        } else {
+            $user->starredMessages()->attach($message->id);
+        }
+
+        if ($request->expectsJson()) {
+            return response()->json(['starred' => ! $starred]);
+        }
+
+        return back()->with('status', ! $starred ? 'Pesan dibintangi.' : 'Bintang pesan dihapus.');
+    }
+
+    private function formatMessage(Message $m, int $currentUserId): array
+    {
+        return [
+            'id' => $m->id,
+            'sender_id' => $m->sender_id,
+            'sender_name' => $m->sender->name,
+            'is_mine' => $m->sender_id === $currentUserId,
+            'body' => $m->body,
+            'attachment_url' => $m->attachment_path ? url('/media/' . $m->attachment_path) : null,
+            'attachment_name' => $m->attachment_name,
+            'attachment_type' => $m->attachment_type,
+            'reply_to' => $m->replyTo ? [
+                'id' => $m->replyTo->id,
+                'sender_name' => $m->replyTo->sender_id === $currentUserId ? 'Anda' : $m->replyTo->sender->name,
+                'body' => $m->replyTo->body ?? ($m->replyTo->attachment_name ?? 'Lampiran'),
+            ] : null,
+            'time' => $m->created_at->format('H.i'),
+            'is_read' => $m->read_at !== null,
+            'is_starred' => $m->starredBy->contains('id', $currentUserId),
+        ];
+    }
+
+    private function errorResponse(Request $request, string $message): JsonResponse|RedirectResponse
+    {
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => false, 'error' => $message], 422);
+        }
+
+        return back()->withErrors(['body' => $message]);
+    }
+}

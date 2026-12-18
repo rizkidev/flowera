@@ -1,0 +1,219 @@
+@extends('layouts.app')
+@section('title', "FlowEra — Info Grup {$conversation->name}")
+
+@section('content')
+@php
+    $isGroupAdmin = $participant->role === 'admin' || $user->isAdmin();
+    $onlineCount = $conversation->participants->where('is_online', true)->count();
+@endphp
+
+<div class="min-h-screen w-full grid grid-cols-1 lg:grid-cols-[64px_1fr_400px] bg-light-surface-container-lowest dark:bg-dark-surface">
+  @include('partials.nav-rail', ['hideMobileBottomNav' => true])
+
+  <!-- Center Pane: Active Group Chat Preview (Desktop) -->
+  <main class="hidden lg:flex flex-col bg-light-surface-container-low dark:bg-dark-surface border-r border-light-outline-variant/60 min-h-screen">
+    <header class="px-gutter-xl py-gutter-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-b border-light-outline-variant/60 flex items-center justify-between">
+      <a href="{{ route('chat.show', $conversation) }}" class="flex items-center gap-gutter-md hover:opacity-85">
+        <div class="w-10 h-10 rounded-full bg-light-primary-container text-light-on-primary flex items-center justify-center font-headline text-title-md">
+          {{ $conversation->displayInitialsFor($user->id) }}
+        </div>
+        <div>
+          <h2 class="text-title-md text-light-on-surface dark:text-dark-on-surface">{{ $conversation->name }}</h2>
+          <p class="text-body-sm text-light-on-surface-variant">{{ $conversation->participants->count() }} anggota • <span class="text-success font-semibold">{{ $onlineCount }} online</span></p>
+        </div>
+      </a>
+      <a href="{{ route('chat.show', $conversation) }}" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary text-label-md hover:bg-light-primary-container">
+        <span class="material-symbols-outlined text-[16px]">chat</span>
+        <span>Buka Ruang Obrolan</span>
+      </a>
+    </header>
+
+    <div class="flex-1 px-gutter-xl py-gutter-xl flex flex-col gap-gutter-md overflow-y-auto">
+      <div class="self-center px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest border border-light-outline-variant/50 text-label-md text-light-on-surface-variant shadow-sm">
+        Pratinjau Pesan Terbaru
+      </div>
+      @foreach($recentMessages as $rm)
+        @php $mine = $rm->sender_id === $user->id; @endphp
+        <div class="max-w-lg rounded-lg px-gutter-lg py-gutter-md shadow-sm {{ $mine ? 'self-end bg-light-primary-container text-light-on-primary rounded-tr-sm' : 'self-start bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface rounded-tl-sm border border-light-outline-variant/40' }}">
+          @if(!$mine)
+            <p class="text-label-md text-light-primary mb-1">{{ $rm->sender->name }}</p>
+          @endif
+          <p class="text-body-md">{{ $rm->body ?? $rm->attachment_name }}</p>
+          <div class="flex justify-end mt-1 text-body-sm opacity-80">{{ $rm->created_at->format('H.i') }}</div>
+        </div>
+      @endforeach
+    </div>
+  </main>
+
+  <!-- Right Panel: Info Grup & Anggota -->
+  <section class="flex flex-col bg-light-surface-container-lowest dark:bg-dark-surface-container-low min-h-screen overflow-y-auto">
+    <header class="px-gutter-lg py-gutter-md border-b border-light-outline-variant/60 flex items-center justify-between sticky top-0 bg-light-surface-container-lowest dark:bg-dark-surface-container-low z-10">
+      <div class="flex items-center gap-gutter-md">
+        <a href="{{ route('chat.show', $conversation) }}" aria-label="Tutup info grup" class="w-9 h-9 rounded-full text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-center">
+          <span class="material-symbols-outlined text-[20px]">close</span>
+        </a>
+        <h1 class="font-headline text-headline-sm text-light-on-surface dark:text-dark-on-surface">Info grup</h1>
+      </div>
+      @if($isGroupAdmin)
+        <button type="button" onclick="document.getElementById('edit-group-modal').removeAttribute('hidden')" aria-label="Edit grup" class="w-9 h-9 rounded-full text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-center cursor-pointer">
+          <span class="material-symbols-outlined text-[20px]">edit</span>
+        </button>
+      @endif
+    </header>
+
+    <div class="flex-1 flex flex-col divide-y divide-light-surface-container dark:divide-dark-outline-variant/40">
+      <div class="px-gutter-xl py-gutter-xl flex flex-col items-center text-center gap-gutter-sm">
+        <div class="w-24 h-24 rounded-full bg-light-primary-container text-light-on-primary flex items-center justify-center font-headline text-display-lg shadow-sm">
+          {{ $conversation->displayInitialsFor($user->id) }}
+        </div>
+        <h2 class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface mt-1">{{ $conversation->name }}</h2>
+        <p class="text-body-md text-light-on-surface-variant">Grup • {{ $conversation->participants->count() }} anggota</p>
+      </div>
+
+      <div class="px-gutter-xl py-gutter-lg flex flex-col gap-1">
+        <span class="text-label-md text-light-primary">Deskripsi grup</span>
+        <p class="text-body-md text-light-on-surface dark:text-dark-on-surface text-pretty">{{ $conversation->description ?? 'Tidak ada deskripsi grup.' }}</p>
+        <p class="text-body-sm text-light-on-surface-variant mt-1">Dibuat oleh {{ $conversation->creator->name }}, {{ $conversation->created_at->format('d M Y') }}</p>
+      </div>
+
+      <div class="px-gutter-xl py-gutter-lg flex items-center justify-between">
+        <div class="flex items-center gap-gutter-md">
+          <span class="material-symbols-outlined text-[20px] text-light-on-surface-variant">perm_media</span>
+          <span class="text-body-md text-light-on-surface dark:text-dark-on-surface">Media, tautan, dan dokumen</span>
+        </div>
+        <span class="text-label-md text-light-primary tabular-nums">{{ $mediaMessages->count() }}</span>
+      </div>
+
+      <div class="px-gutter-xl py-gutter-md flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-gutter-md">
+            <span class="material-symbols-outlined text-[20px] text-light-on-surface-variant">notifications_off</span>
+            <span class="text-body-md text-light-on-surface dark:text-dark-on-surface">Bisukan notifikasi</span>
+          </div>
+          <form method="POST" action="{{ route('chat.mute', $conversation) }}">
+            @csrf
+            <button type="submit" class="px-gutter-md py-1 rounded-full text-label-md cursor-pointer {{ $participant->is_muted ? 'bg-light-primary text-light-on-primary' : 'bg-light-surface-container text-light-on-surface' }}">
+              {{ $participant->is_muted ? 'Aktif (Dibisukan)' : 'Mati' }}
+            </button>
+          </form>
+        </div>
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-gutter-md">
+            <span class="material-symbols-outlined text-[20px] text-light-on-surface-variant">timelapse</span>
+            <div>
+              <p class="text-body-md text-light-on-surface dark:text-dark-on-surface">Pesan sementara</p>
+              <p class="text-body-sm text-light-on-surface-variant">{{ $conversation->disappearing_timer === 'off' ? 'Mati' : $conversation->disappearing_timer }}</p>
+            </div>
+          </div>
+        </div>
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-gutter-md">
+            <span class="material-symbols-outlined text-[20px] text-light-on-surface-variant">lock</span>
+            <div>
+              <p class="text-body-md text-light-on-surface dark:text-dark-on-surface">Enkripsi</p>
+              <p class="text-body-sm text-light-on-surface-variant">Pesan terenkripsi end-to-end</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Anggota Grup -->
+      <div class="px-gutter-xl py-gutter-lg flex flex-col gap-gutter-md">
+        <div class="flex items-center justify-between">
+          <span class="text-label-md text-light-on-surface-variant">{{ $conversation->participants->count() }} anggota</span>
+        </div>
+
+        @if($isGroupAdmin && $addableUsers->isNotEmpty())
+          <form method="POST" action="{{ route('groups.members.add', $conversation) }}" class="flex items-center gap-gutter-sm">
+            @csrf
+            <select name="user_id" class="flex-1 px-gutter-md py-gutter-xs rounded-md bg-light-surface-container-low border border-light-outline-variant text-body-sm">
+              @foreach($addableUsers as $au)
+                <option value="{{ $au->id }}">{{ $au->name }} ({{ $au->division }})</option>
+              @endforeach
+            </select>
+            <button type="submit" class="px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary text-label-md cursor-pointer">Tambah</button>
+          </form>
+        @endif
+
+        @foreach($conversation->participants as $member)
+          <div class="flex items-center justify-between py-1">
+            <a href="{{ route('contacts.show', $member) }}" class="flex items-center gap-gutter-md hover:opacity-80">
+              <div class="w-9 h-9 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center text-label-md">{{ $member->initials }}</div>
+              <div>
+                <p class="text-body-md text-light-on-surface dark:text-dark-on-surface font-semibold">
+                  {{ $member->id === $user->id ? 'Anda (' . $member->name . ')' : $member->name }}
+                </p>
+                <p class="text-body-sm text-light-on-surface-variant">{{ $member->job_title ?? $member->division }}</p>
+              </div>
+            </a>
+            <div class="flex items-center gap-1">
+              @if($member->pivot->role === 'admin')
+                <span class="px-gutter-sm py-0.5 rounded bg-light-secondary-container text-light-on-secondary-container text-label-sm">Admin Grup</span>
+              @endif
+              @if($isGroupAdmin && $member->id !== $user->id)
+                <form method="POST" action="{{ route('groups.members.toggle-admin', [$conversation, $member]) }}">
+                  @csrf
+                  <button type="submit" title="Ubah Admin Grup" class="p-1 text-light-primary hover:bg-light-surface-container rounded cursor-pointer">
+                    <span class="material-symbols-outlined text-[16px]">shield_person</span>
+                  </button>
+                </form>
+                <form method="POST" action="{{ route('groups.members.remove', [$conversation, $member]) }}" onsubmit="return confirm('Keluarkan {{ $member->name }} dari grup?')">
+                  @csrf @method('DELETE')
+                  <button type="submit" title="Keluarkan" class="p-1 text-light-error hover:bg-light-error-container/30 rounded cursor-pointer">
+                    <span class="material-symbols-outlined text-[16px]">person_remove</span>
+                  </button>
+                </form>
+              @endif
+            </div>
+          </div>
+        @endforeach
+      </div>
+
+      <!-- Danger Actions -->
+      <div class="px-gutter-xl py-gutter-lg flex flex-col gap-gutter-md">
+        <form method="POST" action="{{ route('groups.leave', $conversation) }}" onsubmit="return confirm('Yakin ingin keluar dari grup ini?')">
+          @csrf
+          <button type="submit" class="flex items-center gap-gutter-md text-light-error hover:underline cursor-pointer">
+            <span class="material-symbols-outlined text-[20px]">logout</span>
+            <span class="text-label-lg">Keluar dari grup</span>
+          </button>
+        </form>
+        <form method="POST" action="{{ route('groups.report', $conversation) }}">
+          @csrf
+          <button type="submit" class="flex items-center gap-gutter-md text-light-error hover:underline cursor-pointer">
+            <span class="material-symbols-outlined text-[20px]">thumb_down</span>
+            <span class="text-label-lg">Laporkan grup</span>
+          </button>
+        </form>
+      </div>
+    </div>
+  </section>
+</div>
+
+@if($isGroupAdmin)
+<div id="edit-group-modal" hidden class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-gutter-lg">
+  <form method="POST" action="{{ route('groups.update', $conversation) }}" class="w-full max-w-md bg-light-surface-container-lowest dark:bg-dark-surface-container rounded-xl border border-light-outline-variant shadow-xl p-gutter-xl flex flex-col gap-gutter-md">
+    @csrf @method('PUT')
+    <div class="flex items-center justify-between">
+      <h2 class="font-headline text-headline-sm">Edit Informasi Grup</h2>
+      <button type="button" onclick="document.getElementById('edit-group-modal').setAttribute('hidden','')" class="cursor-pointer">
+        <span class="material-symbols-outlined text-[20px]">close</span>
+      </button>
+    </div>
+    <label class="flex flex-col gap-1">
+      <span class="text-label-md">Nama Grup</span>
+      <input type="text" name="name" value="{{ $conversation->name }}" required class="px-3 py-2 rounded-md border border-light-outline-variant">
+    </label>
+    <label class="flex flex-col gap-1">
+      <span class="text-label-md">Deskripsi</span>
+      <textarea name="description" rows="3" class="px-3 py-2 rounded-md border border-light-outline-variant">{{ $conversation->description }}</textarea>
+    </label>
+    <label class="flex items-center justify-between">
+      <span class="text-body-md">Semua anggota boleh mengirim pesan</span>
+      <input type="checkbox" name="members_can_send" value="1" @checked($conversation->members_can_send)>
+    </label>
+    <button type="submit" class="px-gutter-xl py-gutter-sm rounded-full bg-light-primary text-light-on-primary text-label-lg cursor-pointer">Simpan Perubahan</button>
+  </form>
+</div>
+@endif
+@endsection

@@ -1,0 +1,504 @@
+@php
+    $isDark = ($settings->theme ?? 'light_blue') === 'dark';
+    $lang = $settings->language ?? app()->getLocale();
+@endphp
+<!DOCTYPE html>
+<html lang="{{ $lang }}" class="{{ $isDark ? 'dark' : '' }}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <meta name="theme-color" content="#004CB1">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" type="image/png" href="{{ asset('images/icon.png') }}">
+  <title>@yield('title', 'FlowEra — Komunikasi Tim Real-Time')</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+    globalThis.tailwind = globalThis.tailwind || {};
+    globalThis.tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            'success': '#15803D',
+            'on-success': '#FFFFFF',
+            'success-container': '#DCFCE7',
+            'on-success-container': '#14532D',
+            'warning': '#B45309',
+            'on-warning': '#FFFFFF',
+            'warning-container': '#FEF3C7',
+            'on-warning-container': '#78350F',
+            'info': '#0369A1',
+            'on-info': '#FFFFFF',
+            'info-container': '#E0F2FE',
+            'on-info-container': '#0C4A6E',
+            'light-primary': '#004CB1',
+            'light-on-primary': '#FFFFFF',
+            'light-primary-container': '#1A64D9',
+            'light-on-primary-container': '#E5EAFF',
+            'light-secondary': '#4A5E8B',
+            'light-on-secondary': '#FFFFFF',
+            'light-secondary-container': '#D9E2FF',
+            'light-on-secondary-container': '#1A2F59',
+            'light-tertiary': '#8C3800',
+            'light-on-tertiary': '#FFFFFF',
+            'light-tertiary-container': '#FFDBCC',
+            'light-on-tertiary-container': '#561F00',
+            'light-error': '#BA1A1A',
+            'light-on-error': '#FFFFFF',
+            'light-error-container': '#FFDAD6',
+            'light-on-error-container': '#93000A',
+            'light-background': '#FAF8FF',
+            'light-on-background': '#191B23',
+            'light-surface': '#FAF8FF',
+            'light-surface-dim': '#D8D9E3',
+            'light-surface-bright': '#FAF8FF',
+            'light-surface-container-lowest': '#FFFFFF',
+            'light-surface-container-low': '#F2F3FD',
+            'light-surface-container': '#EDEDF7',
+            'light-surface-container-high': '#E7E7F2',
+            'light-surface-container-highest': '#E1E2EC',
+            'light-on-surface': '#191B23',
+            'light-surface-variant': '#DEE2F2',
+            'light-on-surface-variant': '#424654',
+            'light-outline': '#737785',
+            'light-outline-variant': '#C2C6D6',
+            'light-inverse-surface': '#2E3038',
+            'light-inverse-on-surface': '#EFF0FA',
+            'light-inverse-primary': '#B0C6FF',
+            'dark-primary': '#B0C6FF',
+            'dark-on-primary': '#002D6E',
+            'dark-primary-container': '#1A64D9',
+            'dark-on-primary-container': '#E5EAFF',
+            'dark-secondary': '#B2C6F9',
+            'dark-on-secondary': '#1A2F59',
+            'dark-secondary-container': '#354874',
+            'dark-on-secondary-container': '#D9E2FF',
+            'dark-error': '#FFB4AB',
+            'dark-error-container': '#93000A',
+            'dark-on-error-container': '#FFDAD6',
+            'dark-background': '#11131A',
+            'dark-surface': '#11131A',
+            'dark-surface-container-lowest': '#0C0E15',
+            'dark-surface-container-low': '#191B23',
+            'dark-surface-container': '#1D1F27',
+            'dark-surface-container-high': '#272A31',
+            'dark-on-surface': '#E1E2EC',
+            'dark-on-surface-variant': '#C2C6D6',
+            'dark-outline-variant': '#424654',
+          },
+          borderRadius: {
+            'sm': '4px',
+            'DEFAULT': '8px',
+            'md': '12px',
+            'lg': '16px',
+            'xl': '24px',
+            'full': '9999px',
+          },
+          spacing: {
+            'gutter-xs': '4px',
+            'gutter-sm': '8px',
+            'gutter-md': '12px',
+            'gutter-lg': '16px',
+            'gutter-xl': '24px',
+            'section': '32px',
+            'page-margin': '20px',
+          },
+          fontFamily: {
+            'display': ['"Afacad Flux"', 'sans-serif'],
+            'headline': ['"Afacad Flux"', 'sans-serif'],
+            'title': ['"Instrument Sans"', 'sans-serif'],
+            'body': ['"Instrument Sans"', 'sans-serif'],
+            'label': ['"Instrument Sans"', 'sans-serif'],
+            'mono': ['"Source Code Pro"', 'monospace'],
+          },
+          fontSize: {
+            'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' }],
+            'headline-lg': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+            'headline-md': ['22px', { lineHeight: '28px', letterSpacing: '-0.15px', fontWeight: '600' }],
+            'headline-sm': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+            'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+            'body-lg': ['15px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '400' }],
+            'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+            'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+            'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+            'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+            'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+            'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+          },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Afacad+Flux:wght@400..700&family=Instrument+Sans:wght@400;500;600;700&family=Source+Code+Pro:wght@400;500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+  @stack('head')
+</head>
+<body class="@yield('body-class', 'bg-light-surface text-light-on-surface dark:bg-dark-surface dark:text-dark-on-surface font-body antialiased')">
+  @if(session('status'))
+    <div id="flash-status" class="fixed bottom-4 right-4 z-50 max-w-sm px-gutter-lg py-gutter-md rounded-lg bg-light-inverse-surface text-light-inverse-on-surface shadow-lg flex items-center justify-between gap-gutter-md text-body-md">
+      <span>{{ session('status') }}</span>
+      <button type="button" onclick="this.parentElement.remove()" class="text-light-inverse-primary hover:underline text-label-md cursor-pointer">Tutup</button>
+    </div>
+    <script>setTimeout(() => document.getElementById('flash-status')?.remove(), 5000);</script>
+  @endif
+
+  @if($errors->any() && !View::hasSection('inline-errors'))
+    <div id="flash-error" class="fixed bottom-4 right-4 z-50 max-w-sm px-gutter-lg py-gutter-md rounded-lg bg-light-error-container text-light-on-error-container border border-light-error/30 shadow-lg flex items-center justify-between gap-gutter-md text-body-md">
+      <span>{{ $errors->first() }}</span>
+      <button type="button" onclick="this.parentElement.remove()" class="font-semibold hover:underline text-label-md cursor-pointer">Tutup</button>
+    </div>
+  @endif
+
+  <div id="spa-root">
+    @yield('content')
+  </div>
+  <div id="spa-page-overlay" hidden class="fixed inset-0 z-35 bg-light-surface dark:bg-dark-surface overflow-y-auto"></div>
+
+  <script>
+    window.previewFloweraSound = function (type = 'chime') {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+        const patterns = {
+          chime: [[587.33, 0, 0.25], [880, 0.11, 0.25]],
+          pop: [[420, 0, 0.12], [760, 0.05, 0.14]],
+          bell: [[1046.5, 0, 0.35]],
+          droplet: [[620, 0, 0.1], [1120, 0.07, 0.18]],
+          marimba: [[523.25, 0, 0.16], [659.25, 0.09, 0.16], [783.99, 0.18, 0.22]],
+          ding: [[880, 0, 0.2]],
+        };
+        const notes = patterns[type] || patterns.chime;
+        notes.forEach(([freq, delay, dur]) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + delay);
+          gain.gain.setValueAtTime(0.001, now + delay);
+          gain.gain.exponentialRampToValueAtTime(0.14, now + delay + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + delay);
+          osc.stop(now + delay + dur + 0.02);
+        });
+      } catch (e) {}
+    };
+
+    window.deferredPwaPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      window.deferredPwaPrompt = e;
+    });
+
+    window.installFloweraPwa = async function () {
+      const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+      if (window.deferredPwaPrompt) {
+        window.deferredPwaPrompt.prompt();
+        const choice = await window.deferredPwaPrompt.userChoice;
+        window.previewFloweraSound = function (type = 'chime') {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+        const patterns = {
+          chime: [[587.33, 0, 0.25], [880, 0.11, 0.25]],
+          pop: [[420, 0, 0.12], [760, 0.05, 0.14]],
+          bell: [[1046.5, 0, 0.35]],
+          droplet: [[620, 0, 0.1], [1120, 0.07, 0.18]],
+          marimba: [[523.25, 0, 0.16], [659.25, 0.09, 0.16], [783.99, 0.18, 0.22]],
+          ding: [[880, 0, 0.2]],
+        };
+        const notes = patterns[type] || patterns.chime;
+        notes.forEach(([freq, delay, dur]) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + delay);
+          gain.gain.setValueAtTime(0.001, now + delay);
+          gain.gain.exponentialRampToValueAtTime(0.14, now + delay + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(now + delay);
+          osc.stop(now + delay + dur + 0.02);
+        });
+      } catch (e) {}
+    };
+
+    window.deferredPwaPrompt = null;
+        if (choice?.outcome === 'accepted') {
+          await window.subscribeFloweraPush?.(false);
+        }
+        return;
+      }
+      await window.subscribeFloweraPush?.(true);
+      if (isMobile) {
+        alert('Untuk memasang FlowEra versi Mobile: ketuk menu browser (ikon titik tiga / Share) lalu pilih "Add to Home Screen" / "Install App".');
+      } else {
+        alert('Untuk memasang FlowEra versi PC: klik ikon Install di ujung kanan address bar browser Anda.');
+      }
+    };
+
+    const FLOWERA_VAPID_PUBLIC_KEY = @json(config('webpush.vapid.public_key'));
+
+    function urlBase64ToUint8Array(base64String) {
+      const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+      const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+      const rawData = atob(base64);
+      return Uint8Array.from([...rawData].map((char) => char.charCodeAt(0)));
+    }
+
+    window.subscribeFloweraPush = async function (interactive = true) {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window) || !FLOWERA_VAPID_PUBLIC_KEY) {
+        if (interactive) alert('Browser ini belum mendukung Web Push Notification.');
+        return false;
+      }
+
+      if (Notification.permission === 'denied') {
+        if (interactive) alert('Izin notifikasi diblokir di browser. Aktifkan melalui pengaturan situs browser.');
+        return false;
+      }
+
+      const permission = Notification.permission === 'granted'
+        ? 'granted'
+        : (interactive ? await Notification.requestPermission() : 'default');
+
+      if (permission !== 'granted') return false;
+
+      const reg = await navigator.serviceWorker.ready;
+      let subscription = await reg.pushManager.getSubscription();
+      if (!subscription) {
+        subscription = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(FLOWERA_VAPID_PUBLIC_KEY),
+        });
+      }
+
+      const json = subscription.toJSON();
+      const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+      await fetch('/push/subscribe', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-TOKEN': csrf,
+          'Accept': 'application/json',
+        },
+        body: JSON.stringify({
+          endpoint: json.endpoint,
+          keys: json.keys,
+          contentEncoding: (PushManager.supportedContentEncodings || ['aesgcm'])[0],
+        }),
+      });
+
+      if (interactive) alert('Notifikasi Push PWA aktif! Pesan baru akan tetap muncul meskipun aplikasi ditutup.');
+      return true;
+    };
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').then(() => {
+        @auth
+        if ('Notification' in window && Notification.permission === 'granted') {
+          window.subscribeFloweraPush(false).catch(() => {});
+        }
+        @endauth
+      }).catch(() => {});
+    }
+  </script>
+  @stack('scripts')
+  <script>
+    // Seamless SPA Navigation (no full page reload across all menus)
+    (function () {
+      if (window.__floweraSpaInit) return;
+      window.__floweraSpaInit = true;
+
+      const spaCache = new Map();
+      const CACHE_TTL_MS = 60000;
+      const isChatPage = () => window.location.pathname.startsWith('/chat');
+
+      function isSpaLink(link) {
+        if (!link) return false;
+        if (link.hasAttribute('download') || link.target === '_blank' || link.hasAttribute('data-no-spa')) return false;
+        if (link.classList.contains('chat-list-item') && window.innerWidth >= 1024) return false;
+        const href = link.getAttribute('href');
+        if (!href || href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:')) return false;
+        const url = new URL(href, window.location.origin);
+        return url.origin === window.location.origin ? url.href : false;
+      }
+
+      async function fetchHtml(url) {
+        const res = await fetch(url, {
+          headers: { 'X-Flowera-SPA': '1', 'Accept': 'text/html' },
+        });
+        if (!res.ok || (res.redirected && res.url.includes('/login'))) {
+          return null;
+        }
+        const html = await res.text();
+        spaCache.set(url, { html, finalUrl: res.url || url, ts: Date.now() });
+        return { html, finalUrl: res.url || url };
+      }
+
+      function renderHtml(html, finalUrl, pushState) {
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const nextRoot = doc.getElementById('spa-root');
+        const curRoot = document.getElementById('spa-root');
+        const overlay = document.getElementById('spa-page-overlay');
+        if (!nextRoot || !curRoot) return false;
+
+        const targetPath = new URL(finalUrl, window.location.origin).pathname;
+        const targetIsChat = targetPath.startsWith('/chat');
+
+        // If we are currently on /chat and navigating to a non-chat menu, keep #spa-root (Pusher + draft + scroll) alive!
+        if (isChatPage() && !targetIsChat && overlay) {
+          document.title = doc.title;
+          overlay.innerHTML = nextRoot.innerHTML;
+          overlay.removeAttribute('hidden');
+          if (pushState) history.pushState({ spaUrl: finalUrl, overlay: true }, '', finalUrl);
+          doc.querySelectorAll('body script[data-spa-exec], body > script:not([src])').forEach((oldScript) => {
+            const text = oldScript.textContent || '';
+            if (text.includes('__floweraSpaInit') || text.includes('FLOWERA_VAPID_PUBLIC_KEY')) return;
+            const s = document.createElement('script');
+            s.textContent = text;
+            document.body.appendChild(s);
+            s.remove();
+          });
+          return true;
+        }
+
+        // Returning to /chat while overlay is open: just hide overlay! Instant 0ms!
+        if (targetIsChat && overlay && !overlay.hasAttribute('hidden') && curRoot.querySelector('#chat-room-main')) {
+          overlay.setAttribute('hidden', '');
+          overlay.innerHTML = '';
+          if (pushState) history.pushState({ spaUrl: finalUrl }, '', finalUrl);
+          return true;
+        }
+
+        if (overlay) {
+          overlay.setAttribute('hidden', '');
+          overlay.innerHTML = '';
+        }
+
+        if (window.__floweraIntervals) {
+          window.__floweraIntervals.forEach(id => clearInterval(id));
+          window.__floweraIntervals = [];
+        }
+
+        document.title = doc.title;
+        document.documentElement.className = doc.documentElement.className;
+        curRoot.innerHTML = nextRoot.innerHTML;
+
+        if (pushState) {
+          history.pushState({ spaUrl: finalUrl }, '', finalUrl);
+        }
+
+        doc.querySelectorAll('body script[data-spa-exec], body > script:not([src])').forEach((oldScript) => {
+          const text = oldScript.textContent || '';
+          if (text.includes('__floweraSpaInit') || text.includes('FLOWERA_VAPID_PUBLIC_KEY')) return;
+          const s = document.createElement('script');
+          s.textContent = text;
+          document.body.appendChild(s);
+          s.remove();
+        });
+
+        window.scrollTo(0, 0);
+        return true;
+      }
+
+      async function spaNavigate(url, pushState = true) {
+        try {
+          const cached = spaCache.get(url);
+          if (cached && (Date.now() - cached.ts) < CACHE_TTL_MS) {
+            renderHtml(cached.html, cached.finalUrl, pushState);
+            fetchHtml(url).catch(() => {});
+            return;
+          }
+          const result = await fetchHtml(url);
+          if (!result || !renderHtml(result.html, result.finalUrl, pushState)) {
+            window.location.href = url;
+          }
+        } catch (e) {
+          window.location.href = url;
+        }
+      }
+
+      function prefetchLink(e) {
+        const link = e.target.closest('a');
+        const url = isSpaLink(link);
+        if (!url) return;
+        const cached = spaCache.get(url);
+        if (!cached || (Date.now() - cached.ts) >= CACHE_TTL_MS) {
+          fetchHtml(url).catch(() => {});
+        }
+      }
+
+      // Idle background prefetch & persistent localStorage bootstrap cache (scoped per user)
+      @auth
+      const BOOTSTRAP_KEY = 'flowera_bootstrap_v1_{{ auth()->id() }}';
+      try {
+        const saved = localStorage.getItem(BOOTSTRAP_KEY);
+        if (saved) window.__floweraBootstrap = JSON.parse(saved);
+      } catch (e) {}
+
+      // Clear user cache on logout so next user on same device never sees previous user's data
+      document.addEventListener('submit', (e) => {
+        if (e.target && e.target.action && e.target.action.includes('/logout')) {
+          Object.keys(localStorage).forEach((k) => {
+            if (k.startsWith('flowera_bootstrap_v1_')) localStorage.removeItem(k);
+          });
+          spaCache.clear();
+        }
+      }, true);
+
+      const idlePrefetch = () => {
+        fetch('/api/bootstrap', { headers: { 'Accept': 'application/json' } })
+          .then((r) => r.ok ? r.json() : null)
+          .then((data) => {
+            if (data) {
+              window.__floweraBootstrap = data;
+              try { localStorage.setItem(BOOTSTRAP_KEY, JSON.stringify(data)); } catch (e) {}
+            }
+          }).catch(() => {});
+
+        const menuUrls = ['/token-tracker', '/settings', '/groups/create'];
+        @if(auth()->user()->isAdmin())
+          menuUrls.push('/admin/muse-workers');
+        @endif
+        menuUrls.forEach((path) => {
+          const full = new URL(path, window.location.origin).href;
+          if (!spaCache.has(full)) fetchHtml(full).catch(() => {});
+        });
+      };
+      if ('requestIdleCallback' in window) {
+        requestIdleCallback(idlePrefetch, { timeout: 1500 });
+      } else {
+        setTimeout(idlePrefetch, 800);
+      }
+      @endauth
+
+      document.addEventListener('pointerenter', prefetchLink, true);
+      document.addEventListener('touchstart', prefetchLink, { passive: true, capture: true });
+
+      document.addEventListener('click', (e) => {
+        const link = e.target.closest('a');
+        const url = isSpaLink(link);
+        if (!url) return;
+
+        e.preventDefault();
+        spaNavigate(url, true);
+      });
+
+      window.addEventListener('popstate', (e) => {
+        if (e.state?.convId && typeof window.openConversation === 'function') return;
+        spaNavigate(window.location.href, false);
+      });
+    })();
+  </script>
+</body>
+</html>

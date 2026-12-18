@@ -1,0 +1,56 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+
+class MuseWorker extends Model
+{
+    protected $fillable = [
+        'name',
+        'role',
+        'flowera_user_id',
+        'account_label',
+        'report_token_hash',
+        'status',
+        'last_seen_at',
+    ];
+
+    protected $hidden = [
+        'report_token_hash',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'last_seen_at' => 'datetime',
+        ];
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'flowera_user_id');
+    }
+
+    public function conversations(): BelongsToMany
+    {
+        return $this->belongsToMany(Conversation::class, 'muse_worker_conversations')
+            ->withPivot('is_disabled')
+            ->wherePivot('is_disabled', false)
+            ->withTimestamps();
+    }
+
+    public function allConversations(): BelongsToMany
+    {
+        return $this->belongsToMany(Conversation::class, 'muse_worker_conversations')
+            ->withPivot('is_disabled')
+            ->withTimestamps();
+    }
+
+    public function isApproved(): bool
+    {
+        return $this->status === 'approved';
+    }
+}

@@ -1,0 +1,1501 @@
+@extends('layouts.app')
+@section('title', 'FlowEra — Chat Utama')
+
+@push('head')
+  <script src="https://js.pusher.com/8.4.0/pusher.min.js"></script>
+@endpush
+
+@section('content')
+@php
+    $hideMobileBottomNav = $isRoomRoute;
+@endphp
+
+<div class="min-h-screen w-full grid grid-cols-1 lg:grid-cols-[64px_360px_1fr] bg-light-surface-container-lowest dark:bg-dark-surface">
+  @include('partials.nav-rail', ['totalUnreadCount' => $totalUnreadCount, 'hideMobileBottomNav' => $hideMobileBottomNav])
+
+  <!-- 2. Left Pane: Chat List -->
+  <section class="{{ $isRoomRoute ? 'hidden lg:flex' : 'flex pb-16 lg:pb-0' }} flex-col border-r border-light-outline-variant/60 dark:border-dark-outline-variant/60 bg-light-surface-container-lowest dark:bg-dark-surface-container-low min-h-screen">
+    <!-- Header -->
+    <header class="px-gutter-lg pt-gutter-lg pb-gutter-md flex items-center justify-between">
+      <div class="flex items-center gap-gutter-sm">
+        <h1 class="sr-only font-headline text-headline-md">FlowEra</h1>
+        <img src="{{ asset('images/text-logo.png') }}" alt="FLOWERA — FlowEra" class="h-8 w-auto object-contain">
+        @if($user->isAdmin())
+          <span id="pusher-debug-badge" class="px-2 py-0.5 rounded-full bg-light-surface-container text-light-on-surface-variant text-label-sm font-mono">WS: ...</span>
+        @endif
+      </div>
+
+      <div class="flex items-center gap-gutter-xs relative">
+        <button id="pwa-trigger-btn" type="button" aria-label="Info PWA" title="Aplikasi PWA"
+                class="w-9 h-9 rounded-full text-light-primary hover:bg-light-surface-container dark:hover:bg-dark-surface-container flex items-center justify-center transition-colors cursor-pointer">
+          <span class="material-symbols-outlined text-[20px]">install_desktop</span>
+        </button>
+
+        <button id="new-chat-btn" type="button" aria-label="Chat baru" title="Chat baru"
+                class="w-9 h-9 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container flex items-center justify-center transition-colors cursor-pointer">
+          <span class="material-symbols-outlined text-[21px]">add_comment</span>
+        </button>
+
+        <button id="list-menu-btn" type="button" aria-label="Menu lainnya" aria-expanded="false"
+                class="w-9 h-9 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container flex items-center justify-center transition-colors cursor-pointer">
+          <span class="material-symbols-outlined text-[21px]">more_vert</span>
+        </button>
+
+        <div id="list-dropdown" hidden class="absolute right-0 top-11 w-56 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant shadow-lg py-gutter-sm z-30">
+          <a href="{{ route('groups.create') }}" class="w-full px-gutter-lg py-gutter-sm text-left text-body-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high flex items-center gap-gutter-md">
+            <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">group_add</span>
+            <span>Grup baru</span>
+          </a>
+          <button type="button" onclick="document.getElementById('starred-modal').removeAttribute('hidden'); document.getElementById('list-dropdown').setAttribute('hidden','');"
+                  class="w-full px-gutter-lg py-gutter-sm text-left text-body-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high flex items-center gap-gutter-md cursor-pointer">
+            <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">star</span>
+            <span>Pesan berbintang</span>
+          </button>
+          <a href="{{ route('settings.index', 'perangkat') }}" class="w-full px-gutter-lg py-gutter-sm text-left text-body-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high flex items-center gap-gutter-md">
+            <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">devices</span>
+            <span>Perangkat tertaut</span>
+          </a>
+          <div class="my-gutter-xs border-t border-light-outline-variant/60"></div>
+          @if($user->isAdmin())
+            <a href="{{ route('admin.users') }}" class="w-full px-gutter-lg py-gutter-sm text-left text-body-md text-light-primary hover:bg-light-surface-container-low flex items-center gap-gutter-md">
+              <span class="material-symbols-outlined text-[18px]">admin_panel_settings</span>
+              <span>Panel Admin User</span>
+            </a>
+          @endif
+          <a href="{{ route('settings.index') }}" class="w-full px-gutter-lg py-gutter-sm text-left text-body-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low flex items-center gap-gutter-md">
+            <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">settings</span>
+            <span>Pengaturan</span>
+          </a>
+          <form method="POST" action="{{ route('logout') }}">
+            @csrf
+            <button type="submit" class="w-full px-gutter-lg py-gutter-sm text-left text-body-md text-light-error hover:bg-light-error-container/40 flex items-center gap-gutter-md cursor-pointer">
+              <span class="material-symbols-outlined text-[18px]">logout</span>
+              <span>Keluar</span>
+            </button>
+          </form>
+        </div>
+      </div>
+    </header>
+
+    <!-- PWA Install Banner -->
+    <div id="pwa-banner" class="mx-gutter-lg mb-gutter-md px-gutter-md py-gutter-sm rounded-lg bg-light-secondary-container/70 dark:bg-dark-secondary-container/50 border border-light-primary/20 flex items-center justify-between gap-gutter-sm">
+      <div class="flex items-center gap-gutter-sm min-w-0">
+        <span class="material-symbols-outlined text-[20px] text-light-primary dark:text-dark-primary shrink-0">install_desktop</span>
+        <div class="min-w-0">
+          <p class="text-label-md text-light-on-secondary-container dark:text-dark-on-secondary-container">Pasang FlowEra PWA</p>
+          <p class="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant truncate">Akses instan &amp; notifikasi desktop</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-gutter-xs shrink-0">
+        <button id="pwa-install-action" type="button" class="px-gutter-md py-1 rounded-full bg-light-primary text-light-on-primary text-label-md hover:bg-light-primary-container transition-colors cursor-pointer">Pasang</button>
+        <button id="close-pwa-btn" type="button" aria-label="Tutup banner PWA" class="w-6 h-6 rounded-full text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-center cursor-pointer">
+          <span class="material-symbols-outlined text-[16px]">close</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Search Bar -->
+    <form method="GET" action="{{ route('chat.index') }}" class="px-gutter-lg mb-gutter-md">
+      <input type="hidden" name="filter" value="{{ $filter }}">
+      <div class="relative flex items-center">
+        <span aria-hidden="true" class="material-symbols-outlined text-[20px] text-light-on-surface-variant absolute left-gutter-lg pointer-events-none">search</span>
+        <input id="chat-list-search" type="search" name="search" value="{{ $search }}" placeholder="Cari atau mulai chat baru"
+               class="w-full pl-11 pr-gutter-lg py-gutter-sm rounded-full bg-light-surface-container-low dark:bg-dark-surface-container border border-transparent text-body-md text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant focus:bg-light-surface-container-lowest focus:border-light-primary focus:ring-2 focus:ring-light-primary/20 outline-none transition-colors">
+      </div>
+    </form>
+
+    <!-- Filter Chips -->
+    <div class="px-gutter-lg pb-gutter-md flex items-center gap-gutter-sm overflow-x-auto">
+      @foreach(['all' => 'Semua', 'unread' => 'Belum dibaca', 'favorite' => 'Favorit', 'group' => 'Grup'] as $key => $label)
+        <a href="{{ route('chat.index', ['filter' => $key, 'search' => $search]) }}"
+           class="inline-flex items-center justify-center px-gutter-md py-gutter-xs rounded-full shrink-0 text-label-md transition-colors {{ $filter === $key ? 'bg-light-secondary-container text-light-on-secondary-container dark:bg-dark-secondary-container dark:text-dark-on-secondary-container' : 'bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container-high' }}">
+          {{ $label }}
+        </a>
+      @endforeach
+    </div>
+
+    <!-- Diarsipkan Row -->
+    <a href="{{ route('chat.index', ['filter' => $filter === 'archived' ? 'all' : 'archived']) }}"
+       class="px-gutter-lg py-gutter-md flex items-center justify-between hover:bg-light-surface-container-low/70 dark:hover:bg-dark-surface-container/60 transition-colors border-b border-light-outline-variant/40 {{ $filter === 'archived' ? 'bg-light-surface-container-low dark:bg-dark-surface-container' : '' }}">
+      <div class="flex items-center gap-gutter-lg">
+        <span class="material-symbols-outlined text-[20px] text-light-primary ml-gutter-sm">archive</span>
+        <span class="text-label-lg text-light-on-surface dark:text-dark-on-surface">{{ $filter === 'archived' ? 'Kembali dari Arsip' : 'Diarsipkan' }}</span>
+      </div>
+      <span class="text-label-md text-light-primary tabular-nums">{{ $archivedCount }}</span>
+    </a>
+
+    <!-- Chat List Items -->
+    <div class="flex-1 divide-y divide-light-outline-variant/40 dark:divide-dark-outline-variant/40 overflow-y-auto">
+      @forelse($conversations as $conv)
+        @php
+            $isActive = $activeConversation && $activeConversation->id === $conv->id;
+            $other = $conv->otherParticipant($user->id);
+            $isOnline = $conv->isGroup()
+                ? $conv->participants->where('id', '!=', $user->id)->where('is_online', true)->isNotEmpty()
+                : ($other?->is_online ?? false);
+            $unread = (int) $conv->pivot->unread_count;
+            $lastMsg = $conv->latestMessage;
+            $lastTime = $lastMsg?->created_at?->isToday()
+                ? $lastMsg->created_at->format('H.i')
+                : ($lastMsg?->created_at?->isYesterday() ? 'Kemarin' : $lastMsg?->created_at?->format('d/m'));
+        @endphp
+        <a href="{{ route('chat.show', $conv) }}"
+           data-conv-id="{{ $conv->id }}"
+           onclick="return openConversation(event, {{ $conv->id }}, '{{ route('chat.show', $conv) }}')"
+           class="chat-list-item w-full px-gutter-lg py-gutter-md flex items-center gap-gutter-md text-left transition-colors {{ $isActive ? 'bg-light-surface-container-low dark:bg-dark-surface-container' : 'hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/40' }}">
+          <div class="relative shrink-0">
+            <div class="w-12 h-12 rounded-full {{ $conv->isGroup() ? 'bg-light-primary-container text-light-on-primary' : 'bg-light-secondary-container text-light-on-secondary-container' }} flex items-center justify-center font-headline text-title-md">
+              {{ $conv->displayInitialsFor($user->id) }}
+            </div>
+            @if($isOnline)
+              <span class="absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-success border-2 border-light-surface-container-lowest"></span>
+            @endif
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-gutter-sm">
+              <span class="text-title-md text-light-on-surface dark:text-dark-on-surface truncate">{{ $conv->displayNameFor($user->id) }}</span>
+              <span data-last-time class="text-body-sm {{ $unread > 0 ? 'text-light-primary font-semibold' : 'text-light-on-surface-variant' }} tabular-nums shrink-0">{{ $lastTime }}</span>
+            </div>
+            <div class="flex items-center justify-between gap-gutter-sm mt-0.5">
+              <p class="text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant truncate flex items-center gap-1">
+                @if($lastMsg && $lastMsg->sender_id === $user->id)
+                  <span class="material-symbols-outlined text-[16px] {{ $lastMsg->read_at ? 'text-light-primary' : 'text-light-on-surface-variant' }} shrink-0">done_all</span>
+                @endif
+                <span data-last-preview class="truncate">
+                  @if($lastMsg)
+                    @if($conv->isGroup() && $lastMsg->sender_id !== $user->id)
+                      {{ explode(' ', $lastMsg->sender->name)[0] }}:
+                    @endif
+                    {{ $lastMsg->body ?? ($lastMsg->attachment_name ? '📎 ' . $lastMsg->attachment_name : 'Mulai obrolan') }}
+                  @else
+                    Belum ada pesan
+                  @endif
+                </span>
+              </p>
+              <div class="flex items-center gap-1 shrink-0">
+                @if($conv->pivot->is_muted)
+                  <span class="material-symbols-outlined text-[15px] text-light-on-surface-variant">volume_off</span>
+                @endif
+                @if($unread > 0)
+                  <span data-unread-badge class="min-w-[20px] h-5 px-1.5 rounded-full bg-light-primary-container text-light-on-primary text-label-md flex items-center justify-center tabular-nums">{{ $unread }}</span>
+                @endif
+              </div>
+            </div>
+          </div>
+        </a>
+      @empty
+        <div class="p-gutter-xl text-center text-body-md text-light-on-surface-variant">
+          Tidak ada obrolan ditemukan.
+        </div>
+      @endforelse
+    </div>
+  </section>
+
+  <!-- 3. Right Pane: Active Chat Conversation -->
+  <main id="chat-room-main" class="{{ $isRoomRoute ? 'fixed inset-0 z-40 flex lg:static lg:z-auto lg:relative' : 'hidden lg:flex lg:relative' }} flex-col bg-light-surface-container-low dark:bg-dark-surface lg:h-screen overflow-hidden">
+    @if($activeConversation)
+      @php
+          $otherUser = $activeConversation->otherParticipant($user->id);
+          $headerLink = $activeConversation->isGroup()
+              ? route('groups.show', $activeConversation)
+              : ($otherUser ? route('contacts.show', $otherUser) : '#');
+          $onlineCount = $activeConversation->participants->where('is_online', true)->count();
+      @endphp
+
+      <!-- Chat Header -->
+      <header class="px-gutter-md lg:px-gutter-xl py-gutter-md bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-b border-light-outline-variant/60 dark:border-dark-outline-variant/60 flex items-center justify-between sticky top-0 z-20">
+        <div class="flex items-center gap-gutter-sm min-w-0">
+          <a href="{{ route('chat.index') }}" aria-label="Kembali ke daftar chat" class="lg:hidden w-9 h-9 rounded-full text-light-on-surface hover:bg-light-surface-container flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-[22px]">arrow_back</span>
+          </a>
+          <a id="chat-header-link" href="{{ $headerLink }}" class="flex items-center gap-gutter-md hover:opacity-85 transition-opacity min-w-0">
+            <div id="chat-header-avatar" class="w-10 h-10 rounded-full {{ $activeConversation->isGroup() ? 'bg-light-primary-container text-light-on-primary' : 'bg-light-secondary-container text-light-on-secondary-container' }} flex items-center justify-center font-headline text-title-md shrink-0">
+              {{ $activeConversation->displayInitialsFor($user->id) }}
+            </div>
+            <div class="min-w-0">
+              <h2 id="chat-header-name" class="text-title-md text-light-on-surface dark:text-dark-on-surface truncate">{{ $activeConversation->displayNameFor($user->id) }}</h2>
+              <p id="chat-header-subtitle" class="text-body-sm text-light-on-surface-variant truncate">
+                @if($activeConversation->isGroup())
+                  {{ $activeConversation->participants->count() }} anggota • <span class="text-success font-semibold">{{ $onlineCount }} online • klik info grup</span>
+                @elseif($otherUser)
+                  @if($otherUser->is_online)
+                    <span class="text-success font-semibold">online • klik info kontak</span>
+                  @else
+                    terakhir dilihat {{ $otherUser->last_seen_at?->diffForHumans() ?? 'baru saja' }}
+                  @endif
+                @endif
+              </p>
+            </div>
+          </a>
+        </div>
+
+        <div class="flex items-center gap-gutter-xs lg:gap-gutter-sm relative shrink-0">
+          <a id="chat-info-btn" href="{{ $headerLink }}" class="hidden sm:inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-secondary-container text-light-on-secondary-container text-label-md hover:bg-light-surface-variant transition-colors">
+            <span class="material-symbols-outlined text-[16px]">info</span>
+            <span id="chat-info-label">{{ $activeConversation->isGroup() ? 'Info Grup' : 'Info Kontak' }}</span>
+          </a>
+          <button id="chat-video-btn" type="button" onclick="openCallModal('Video Call', document.getElementById('chat-header-name').textContent)" aria-label="Panggilan video" class="w-9 h-9 rounded-full text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-center cursor-pointer">
+            <span class="material-symbols-outlined text-[20px]">videocam</span>
+          </button>
+          <button id="chat-audio-btn" type="button" onclick="openCallModal('Panggilan Suara', document.getElementById('chat-header-name').textContent)" aria-label="Panggilan suara" class="w-9 h-9 rounded-full text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-center cursor-pointer">
+            <span class="material-symbols-outlined text-[20px]">call</span>
+          </button>
+          <button type="button" onclick="document.getElementById('in-chat-search').toggleAttribute('hidden')" aria-label="Cari dalam obrolan" class="w-9 h-9 rounded-full text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-center cursor-pointer">
+            <span class="material-symbols-outlined text-[20px]">search</span>
+          </button>
+          <button id="room-menu-btn" type="button" aria-label="Menu obrolan" class="w-9 h-9 rounded-full text-light-on-surface-variant hover:bg-light-surface-container flex items-center justify-center cursor-pointer">
+            <span class="material-symbols-outlined text-[20px]">more_vert</span>
+          </button>
+
+          <div id="room-dropdown" hidden class="absolute right-0 top-11 w-52 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant shadow-lg py-gutter-sm z-30">
+            <a id="chat-menu-info-link" href="{{ $headerLink }}" class="block w-full px-gutter-lg py-gutter-sm text-left text-body-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low">
+              {{ $activeConversation->isGroup() ? 'Info grup' : 'Info kontak' }}
+            </a>
+            <form id="chat-mute-form" method="POST" action="{{ route('chat.mute', $activeConversation) }}">
+              @csrf
+              <button id="chat-mute-label" type="submit" class="w-full px-gutter-lg py-gutter-sm text-left text-body-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low cursor-pointer">
+                {{ $activeParticipant?->is_muted ? 'Bunyikan notifikasi' : 'Bisukan notifikasi' }}
+              </button>
+            </form>
+            <form id="chat-favorite-form" method="POST" action="{{ route('chat.favorite', $activeConversation) }}">
+              @csrf
+              <button id="chat-favorite-label" type="submit" class="w-full px-gutter-lg py-gutter-sm text-left text-body-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low cursor-pointer">
+                {{ $activeParticipant?->is_favorite ? 'Hapus dari favorit' : 'Tambah ke favorit' }}
+              </button>
+            </form>
+            <form id="chat-archive-form" method="POST" action="{{ route('chat.archive', $activeConversation) }}">
+              @csrf
+              <button id="chat-archive-label" type="submit" class="w-full px-gutter-lg py-gutter-sm text-left text-body-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low cursor-pointer">
+                {{ $activeParticipant?->is_archived ? 'Keluarkan dari arsip' : 'Arsipkan chat' }}
+              </button>
+            </form>
+            <form id="chat-unread-form" method="POST" action="{{ route('chat.unread', $activeConversation) }}">
+              @csrf
+              <button type="submit" class="w-full px-gutter-lg py-gutter-sm text-left text-body-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low cursor-pointer">
+                Tandai belum dibaca
+              </button>
+            </form>
+            <form id="chat-clear-form" method="POST" action="{{ route('chat.clear', $activeConversation) }}" onsubmit="return confirm('Bersihkan semua pesan di obrolan ini?')">
+              @csrf
+              <button type="submit" class="w-full px-gutter-lg py-gutter-sm text-left text-body-md text-light-error hover:bg-light-error-container/30 cursor-pointer">
+                Bersihkan chat
+              </button>
+            </form>
+            <form id="chat-delete-form" method="POST" action="{{ route('chat.destroy', $activeConversation) }}" onsubmit="return confirm('Hapus obrolan ini dari daftar chat Anda?')">
+              @csrf @method('DELETE')
+              <button type="submit" class="w-full px-gutter-lg py-gutter-sm text-left text-body-md text-light-error hover:bg-light-error-container/30 cursor-pointer font-semibold">
+                Hapus chat
+              </button>
+            </form>
+          </div>
+        </div>
+      </header>
+
+      <!-- In-chat Search Bar (Real-time Highlight + Prev/Next) -->
+      <div id="in-chat-search" hidden
+           class="px-gutter-md lg:px-gutter-xl py-gutter-sm bg-light-surface-container-lowest dark:bg-dark-surface-container border-b border-light-outline-variant/60 flex items-center gap-gutter-sm shrink-0">
+        <div class="relative flex-1 flex items-center">
+          <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant absolute left-3 pointer-events-none">search</span>
+          <input id="in-chat-search-input" type="search" placeholder="Cari kata dalam obrolan..." autocomplete="off"
+                 class="w-full pl-9 pr-3 py-1.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface border border-light-outline-variant text-body-sm outline-none focus:border-light-primary">
+        </div>
+        <span id="in-chat-search-count" class="text-label-sm text-light-on-surface-variant tabular-nums shrink-0 min-w-[36px] text-center">0/0</span>
+        <button type="button" onclick="window.jumpChatSearch(-1)" aria-label="Hasil sebelumnya" title="Cari ke atas"
+                class="w-8 h-8 rounded-full hover:bg-light-surface-container flex items-center justify-center cursor-pointer shrink-0">
+          <span class="material-symbols-outlined text-[20px]">keyboard_arrow_up</span>
+        </button>
+        <button type="button" onclick="window.jumpChatSearch(1)" aria-label="Hasil berikutnya" title="Cari ke bawah"
+                class="w-8 h-8 rounded-full hover:bg-light-surface-container flex items-center justify-center cursor-pointer shrink-0">
+          <span class="material-symbols-outlined text-[20px]">keyboard_arrow_down</span>
+        </button>
+        <button type="button" onclick="window.closeChatSearch()" aria-label="Tutup pencarian"
+                class="w-8 h-8 rounded-full hover:bg-light-surface-container flex items-center justify-center cursor-pointer shrink-0">
+          <span class="material-symbols-outlined text-[18px]">close</span>
+        </button>
+      </div>
+
+      <!-- Pop-up Notification Toast (Real-Time Push Simulation) -->
+      <div id="popup-notification" hidden class="absolute top-20 right-4 lg:right-6 w-80 max-w-[calc(100vw-2rem)] rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-primary/25 shadow-lg p-gutter-md z-20 transition-all duration-200 select-none cursor-grab active:cursor-grabbing">
+        <div class="flex items-start gap-gutter-md">
+          <div class="w-9 h-9 rounded-full bg-light-primary-container text-light-on-primary flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-[18px]">notifications_active</span>
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-between gap-2">
+              <span id="toast-sender" class="text-label-md text-light-primary">Pesan Baru</span>
+              <span id="toast-time" class="text-body-sm text-light-on-surface-variant tabular-nums">Baru saja</span>
+            </div>
+            <p id="toast-body" class="text-body-sm text-light-on-surface dark:text-dark-on-surface mt-1 truncate"></p>
+            <div class="flex items-center gap-gutter-sm mt-gutter-sm">
+              <a id="toast-link" href="#" class="px-gutter-md py-1 rounded-full bg-light-primary text-light-on-primary text-label-md hover:bg-light-primary-container">Buka chat</a>
+              <button type="button" onclick="document.getElementById('popup-notification').setAttribute('hidden','')" class="px-gutter-md py-1 rounded-full bg-light-surface-container text-light-on-surface-variant text-label-md cursor-pointer">Tutup</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Messages Feed -->
+      <div id="messages-feed" class="flex-1 min-h-0 px-gutter-md lg:px-gutter-xl py-gutter-xl flex flex-col gap-gutter-md overflow-y-auto">
+        <div class="self-center px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/50 text-label-md text-light-on-surface-variant shadow-sm">
+          Hari ini
+        </div>
+
+        @foreach($messages as $msg)
+          @php
+              $isMine = $msg->sender_id === $user->id;
+              $isStarred = $msg->starredBy->contains('id', $user->id);
+          @endphp
+          <div data-message-id="{{ $msg->id }}"
+               class="group relative max-w-[85%] lg:max-w-lg rounded-lg px-gutter-lg py-gutter-md shadow-sm {{ $isMine ? 'self-end bg-light-primary-container text-light-on-primary rounded-tr-sm' : 'self-start bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface rounded-tl-sm border border-light-outline-variant/40 dark:border-dark-outline-variant/40' }}">
+            @if(!$isMine && $activeConversation->isGroup())
+              <p class="text-label-md text-light-primary dark:text-dark-primary mb-1">{{ $msg->sender->name }}</p>
+            @endif
+
+            @if($msg->replyTo)
+              <div class="px-gutter-md py-gutter-sm mb-gutter-sm rounded {{ $isMine ? 'bg-black/15 border-l-4 border-white/70' : 'bg-light-surface-container-low dark:bg-dark-surface-container-high border-l-4 border-light-primary' }}">
+                <p class="text-label-md {{ $isMine ? 'text-white' : 'text-light-primary' }}">
+                  {{ $msg->replyTo->sender_id === $user->id ? 'Anda' : $msg->replyTo->sender->name }}
+                </p>
+                <p class="text-body-sm {{ $isMine ? 'text-white/80' : 'text-light-on-surface-variant' }} truncate">
+                  {{ $msg->replyTo->body ?? ($msg->replyTo->attachment_name ?? 'Lampiran') }}
+                </p>
+              </div>
+            @endif
+
+            @if($msg->attachment_path)
+              @php
+                $attUrl = url('/media/' . $msg->attachment_path);
+                $attType = (string) $msg->attachment_type;
+                $isImage = str_starts_with($attType, 'image/');
+                $isVideo = str_starts_with($attType, 'video/');
+                $isAudio = str_starts_with($attType, 'audio/');
+              @endphp
+              <div class="mb-2">
+                @if($isImage)
+                  <img src="{{ $attUrl }}" alt="{{ $msg->attachment_name }}"
+                       onclick="window.openMediaViewer('image', '{{ $attUrl }}', '{{ addslashes($msg->attachment_name ?? 'Foto') }}')"
+                       class="max-h-64 w-full rounded-lg object-cover cursor-pointer hover:opacity-95 transition-opacity">
+                @elseif($isVideo)
+                  <video controls playsinline preload="metadata" class="max-h-64 w-full rounded-lg bg-black">
+                    <source src="{{ $attUrl }}" type="{{ $attType }}">
+                  </video>
+                @elseif($isAudio)
+                  <audio controls preload="metadata" class="w-full max-w-xs">
+                    <source src="{{ $attUrl }}" type="{{ $attType }}">
+                  </audio>
+                @else
+                  <a href="{{ $attUrl }}" download="{{ $msg->attachment_name }}"
+                     class="flex items-center gap-3 px-3 py-2.5 rounded-lg {{ $isMine ? 'bg-black/15 text-white hover:bg-black/25' : 'bg-light-surface-container-low dark:bg-dark-surface-container-high text-light-on-surface hover:bg-light-surface-container' }} transition-colors">
+                    <span class="w-9 h-9 rounded-lg {{ $isMine ? 'bg-white/20 text-white' : 'bg-light-primary/10 text-light-primary' }} flex items-center justify-center shrink-0">
+                      <span class="material-symbols-outlined text-[20px]">description</span>
+                    </span>
+                    <div class="min-w-0 flex-1">
+                      <p class="text-body-sm font-semibold truncate">{{ $msg->attachment_name ?? 'Dokumen' }}</p>
+                      <p class="text-label-sm opacity-80">Ketuk untuk mengunduh</p>
+                    </div>
+                    <span class="material-symbols-outlined text-[20px] shrink-0">download</span>
+                  </a>
+                @endif
+              </div>
+            @endif
+
+            @if($msg->body)
+              <p class="text-body-md text-pretty whitespace-pre-line">{{ $msg->body }}</p>
+            @endif
+
+            <div class="flex items-center justify-end gap-1.5 mt-1">
+              <button type="button" onclick="setReply({{ $msg->id }}, '{{ addslashes($isMine ? 'Anda' : $msg->sender->name) }}', '{{ addslashes(Str::limit($msg->body ?? ($msg->attachment_name ?? 'Lampiran'), 60)) }}')"
+                      title="Balas pesan" class="opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer">
+                <span class="material-symbols-outlined text-[15px]">reply</span>
+              </button>
+              <button type="button" onclick="toggleStar({{ $msg->id }}, this)" title="Bintangi pesan"
+                      class="{{ $isStarred ? 'opacity-100 text-warning' : 'opacity-0 group-hover:opacity-100' }} transition-opacity cursor-pointer">
+                <span class="material-symbols-outlined text-[15px]">star</span>
+              </button>
+              <span class="text-body-sm {{ $isMine ? 'text-light-on-primary-container' : 'text-light-on-surface-variant' }} tabular-nums">{{ $msg->created_at->format('H.i') }}</span>
+              @if($isMine)
+                @php
+                  $isRead = $msg->read_at && $settings->read_receipts;
+                  $isDelivered = $activeConversation->isGroup() || ($otherUser?->is_online ?? false);
+                @endphp
+                @if($isRead)
+                  <span class="material-symbols-outlined text-[16px] text-[#7DD3FC]" title="Dibaca">done_all</span>
+                @elseif($isDelivered)
+                  <span class="material-symbols-outlined text-[16px] text-light-on-primary-container/75" title="Terkirim ke perangkat">done_all</span>
+                @else
+                  <span class="material-symbols-outlined text-[16px] text-light-on-primary-container/75" title="Terkirim">done</span>
+                @endif
+              @endif
+            </div>
+          </div>
+        @endforeach
+      </div>
+
+      <!-- Scroll to Bottom Button (WhatsApp style) -->
+      <button id="scroll-to-bottom-btn" type="button" hidden onclick="window.scrollFeedToBottom(true)" aria-label="Ke pesan terbaru"
+              class="absolute bottom-24 lg:bottom-20 right-4 lg:right-8 z-30 h-10 px-3 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant shadow-md flex items-center justify-center gap-1 text-light-on-surface-variant hover:text-light-primary hover:bg-light-surface-container transition-all cursor-pointer">
+        <span id="new-msg-pill" hidden class="text-label-sm text-light-primary font-semibold">Pesan baru</span>
+        <span class="material-symbols-outlined text-[22px]">keyboard_arrow_down</span>
+      </button>
+
+      <!-- Reply Preview Bar -->
+      <div id="reply-preview" hidden class="px-gutter-xl py-gutter-sm bg-light-surface-container-lowest dark:bg-dark-surface-container border-t border-light-outline-variant/60 flex items-center justify-between gap-gutter-md">
+        <div class="border-l-4 border-light-primary pl-gutter-md min-w-0">
+          <p id="reply-sender" class="text-label-md text-light-primary"></p>
+          <p id="reply-text" class="text-body-sm text-light-on-surface-variant truncate"></p>
+        </div>
+        <button type="button" onclick="clearReply()" class="w-7 h-7 rounded-full hover:bg-light-surface-container flex items-center justify-center cursor-pointer">
+          <span class="material-symbols-outlined text-[18px]">close</span>
+        </button>
+      </div>
+
+      <!-- Bottom Composer Bar -->
+      @if($isBlocked)
+        <footer class="px-gutter-xl py-gutter-md bg-light-surface-container-lowest border-t border-light-outline-variant/60 text-center text-body-sm text-light-error">
+          Anda memblokir atau diblokir oleh kontak ini. Buka blokir di Info Kontak untuk mengirim pesan.
+        </footer>
+      @elseif($activeConversation->isGroup() && !$activeConversation->members_can_send && $activeParticipant?->role !== 'admin')
+        <footer class="px-gutter-xl py-gutter-md bg-light-surface-container-lowest border-t border-light-outline-variant/60 text-center text-body-sm text-light-on-surface-variant">
+          Hanya Admin Grup yang dapat mengirim pesan di grup ini.
+        </footer>
+      @else
+        <form id="message-form" method="POST" action="{{ route('chat.messages.store', $activeConversation) }}" enctype="multipart/form-data"
+              class="px-gutter-sm lg:px-gutter-xl pt-gutter-sm pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:py-gutter-md bg-light-surface-container-low dark:bg-dark-surface flex items-center gap-gutter-sm relative shrink-0">
+          @csrf
+          <input type="hidden" name="reply_to_id" id="reply-to-id" value="">
+
+          <div id="mention-popover" hidden class="absolute bottom-24 lg:bottom-20 left-4 right-4 lg:right-auto lg:w-72 max-h-56 overflow-y-auto bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant rounded-xl shadow-lg p-1.5 z-30"></div>
+
+          <div id="emoji-popover" hidden class="absolute bottom-24 lg:bottom-20 left-4 bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant rounded-xl shadow-lg p-2 grid grid-cols-6 gap-1 z-30">
+            @foreach(['👍','👏','🎉','😊','😂','❤️','🔥','✅','🚀','📌','💡','🙏'] as $em)
+              <button type="button" onclick="insertEmoji('{{ $em }}')" class="w-9 h-9 rounded-lg hover:bg-light-surface-container text-lg cursor-pointer">{{ $em }}</button>
+            @endforeach
+          </div>
+
+          <div class="flex-1 bg-light-surface-container-lowest dark:bg-dark-surface-container rounded-full border border-light-outline-variant/60 dark:border-dark-outline-variant/60 px-gutter-md py-1.5 flex items-center gap-gutter-sm shadow-sm min-w-0">
+            <button type="button" onclick="document.getElementById('emoji-popover').toggleAttribute('hidden')" aria-label="Emoji"
+                    class="w-8 h-8 rounded-full text-light-on-surface-variant hover:text-light-on-surface flex items-center justify-center cursor-pointer shrink-0">
+              <span class="material-symbols-outlined text-[21px]">sentiment_satisfied</span>
+            </button>
+
+            <div class="flex-1 flex flex-col min-w-0">
+              <span id="attachment-badge" hidden class="text-label-sm text-light-primary truncate"></span>
+              <textarea id="message-input" name="body" rows="1" autocomplete="off" placeholder="Ketik pesan"
+                        class="w-full bg-transparent border-none text-body-md text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant focus:ring-0 p-0 outline-none resize-none max-h-28 overflow-y-auto leading-5"></textarea>
+            </div>
+
+            <label aria-label="Lampirkan file" title="Lampirkan file" class="w-8 h-8 rounded-full text-light-on-surface-variant hover:text-light-on-surface flex items-center justify-center cursor-pointer shrink-0">
+              <span class="material-symbols-outlined text-[21px]">attach_file</span>
+              <input id="attachment-input" type="file" name="attachment" class="hidden" onchange="updateAttachmentBadge(this)">
+            </label>
+          </div>
+
+          <button type="submit" aria-label="Kirim pesan"
+                  class="inline-flex items-center justify-center w-11 h-11 rounded-full bg-light-primary-container text-light-on-primary hover:bg-light-primary transition-colors cursor-pointer shadow-sm shrink-0">
+            <span class="material-symbols-outlined text-[21px]">send</span>
+          </button>
+        </form>
+      @endif
+    @else
+      <div class="flex-1 flex flex-col items-center justify-center text-center p-gutter-xl gap-gutter-md">
+        <img src="{{ asset('images/icon.png') }}" alt="FlowEra" class="w-20 h-20 object-contain opacity-80">
+        <h2 class="font-headline text-headline-md text-light-on-surface dark:text-dark-on-surface">Selamat Datang di FlowEra</h2>
+        <p class="text-body-md text-light-on-surface-variant max-w-md">Pilih obrolan di sebelah kiri atau mulai chat baru dengan rekan tim Anda.</p>
+      </div>
+    @endif
+  </main>
+</div>
+
+<!-- Modal: Chat Baru -->
+<div id="new-chat-modal" hidden class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-gutter-lg">
+  <div class="w-full max-w-md bg-light-surface-container-lowest dark:bg-dark-surface-container rounded-xl border border-light-outline-variant shadow-xl p-gutter-xl flex flex-col gap-gutter-md max-h-[80vh]">
+    <div class="flex items-center justify-between">
+      <h2 class="font-headline text-headline-sm text-light-on-surface dark:text-dark-on-surface">Mulai Chat Baru</h2>
+      <button type="button" onclick="document.getElementById('new-chat-modal').setAttribute('hidden','')" class="w-8 h-8 rounded-full hover:bg-light-surface-container flex items-center justify-center cursor-pointer">
+        <span class="material-symbols-outlined text-[20px]">close</span>
+      </button>
+    </div>
+    <div class="divide-y divide-light-outline-variant/40 overflow-y-auto">
+      @foreach($availableContacts as $contact)
+        <form method="POST" action="{{ route('chat.start-private') }}">
+          @csrf
+          <input type="hidden" name="user_id" value="{{ $contact->id }}">
+          <button type="submit" class="w-full py-gutter-md flex items-center justify-between hover:bg-light-surface-container-low rounded-lg px-2 text-left cursor-pointer">
+            <div class="flex items-center gap-gutter-md">
+              <div class="w-10 h-10 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center font-headline text-label-lg">{{ $contact->initials }}</div>
+              <div>
+                <p class="text-body-md font-semibold text-light-on-surface dark:text-dark-on-surface">{{ $contact->name }}</p>
+                <p class="text-body-sm text-light-on-surface-variant">{{ $contact->division }} • {{ $contact->is_online ? 'Online' : 'Offline' }}</p>
+              </div>
+            </div>
+            <span class="material-symbols-outlined text-[20px] text-light-primary">chat</span>
+          </button>
+        </form>
+      @endforeach
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Pesan Berbintang -->
+<div id="starred-modal" hidden class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-gutter-lg">
+  <div class="w-full max-w-lg bg-light-surface-container-lowest dark:bg-dark-surface-container rounded-xl border border-light-outline-variant shadow-xl p-gutter-xl flex flex-col gap-gutter-md max-h-[80vh]">
+    <div class="flex items-center justify-between">
+      <h2 class="font-headline text-headline-sm text-light-on-surface dark:text-dark-on-surface">Pesan Berbintang</h2>
+      <button type="button" onclick="document.getElementById('starred-modal').setAttribute('hidden','')" class="w-8 h-8 rounded-full hover:bg-light-surface-container flex items-center justify-center cursor-pointer">
+        <span class="material-symbols-outlined text-[20px]">close</span>
+      </button>
+    </div>
+    <div class="divide-y divide-light-outline-variant/40 overflow-y-auto">
+      @forelse($starredMessages as $sm)
+        <a href="{{ route('chat.show', $sm->conversation_id) }}" class="block py-gutter-md hover:bg-light-surface-container-low rounded-lg px-2">
+          <div class="flex items-center justify-between text-label-md text-light-primary">
+            <span>{{ $sm->sender->name }} • {{ $sm->conversation->displayNameFor($user->id) }}</span>
+            <span class="text-body-sm text-light-on-surface-variant">{{ $sm->created_at->format('d M H.i') }}</span>
+          </div>
+          <p class="text-body-md text-light-on-surface dark:text-dark-on-surface mt-1">{{ $sm->body ?? $sm->attachment_name }}</p>
+        </a>
+      @empty
+        <p class="py-gutter-lg text-center text-body-md text-light-on-surface-variant">Belum ada pesan berbintang.</p>
+      @endforelse
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Media Viewer (Foto Fullscreen) -->
+<div id="media-viewer-modal" hidden onclick="if(event.target===this) this.setAttribute('hidden','')" class="fixed inset-0 z-50 bg-black/90 flex flex-col items-center justify-center p-gutter-lg">
+  <div class="w-full max-w-4xl flex items-center justify-between text-white mb-3">
+    <span id="media-viewer-title" class="text-body-md font-semibold truncate"></span>
+    <div class="flex items-center gap-2">
+      <a id="media-viewer-download" href="#" download class="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center">
+        <span class="material-symbols-outlined text-[20px]">download</span>
+      </a>
+      <button type="button" onclick="document.getElementById('media-viewer-modal').setAttribute('hidden','')" class="w-9 h-9 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center cursor-pointer">
+        <span class="material-symbols-outlined text-[20px]">close</span>
+      </button>
+    </div>
+  </div>
+  <img id="media-viewer-img" src="" alt="" class="max-h-[82vh] max-w-full rounded-lg object-contain">
+</div>
+
+<!-- Modal: Simulasi Panggilan -->
+<div id="call-modal" hidden class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-gutter-lg">
+  <div class="w-full max-w-sm bg-light-surface-container-lowest dark:bg-dark-surface-container rounded-xl border border-light-outline-variant shadow-xl p-gutter-xl flex flex-col items-center text-center gap-gutter-md">
+    <div class="w-16 h-16 rounded-full bg-light-primary-container text-light-on-primary flex items-center justify-center animate-pulse">
+      <span class="material-symbols-outlined text-[32px]">call</span>
+    </div>
+    <h3 id="call-title" class="font-headline text-headline-sm text-light-on-surface dark:text-dark-on-surface"></h3>
+    <p id="call-target" class="text-body-md text-light-on-surface-variant"></p>
+    <p class="text-body-sm text-success">Menghubungkan melalui FlowEra RTC...</p>
+    <button type="button" onclick="document.getElementById('call-modal').setAttribute('hidden','')" class="px-gutter-xl py-gutter-sm rounded-full bg-light-error text-light-on-error text-label-lg cursor-pointer">Akhiri Panggilan</button>
+  </div>
+</div>
+@endsection
+
+@push('scripts')
+<script>
+(function () {
+  const chatRoomMain = document.getElementById('chat-room-main');
+  function syncMobileViewport() {
+    if (!chatRoomMain || window.innerWidth >= 1024) {
+      if (chatRoomMain) chatRoomMain.style.height = '';
+      return;
+    }
+    const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    chatRoomMain.style.height = vh + 'px';
+    window.scrollTo(0, 0);
+  }
+  window.visualViewport?.addEventListener('resize', syncMobileViewport);
+  window.visualViewport?.addEventListener('scroll', syncMobileViewport);
+  document.getElementById('message-input')?.addEventListener('blur', () => {
+    setTimeout(syncMobileViewport, 120);
+  });
+  syncMobileViewport();
+
+  const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+  const feed = document.getElementById('messages-feed');
+  const scrollToBottomBtn = document.getElementById('scroll-to-bottom-btn');
+
+  function scrollFeedToBottom(smooth = false) {
+    if (!feed) return;
+    if (smooth) {
+      feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
+    } else {
+      feed.scrollTop = feed.scrollHeight;
+      requestAnimationFrame(() => { feed.scrollTop = feed.scrollHeight; });
+      setTimeout(() => { feed.scrollTop = feed.scrollHeight; }, 60);
+    }
+  }
+  window.scrollFeedToBottom = scrollFeedToBottom;
+  scrollFeedToBottom();
+
+  feed?.addEventListener('scroll', () => {
+    if (!scrollToBottomBtn) return;
+    const distanceFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
+    if (distanceFromBottom > 120) {
+      scrollToBottomBtn.removeAttribute('hidden');
+    } else {
+      scrollToBottomBtn.setAttribute('hidden', '');
+    }
+  });
+
+  // Dropdowns & Modals
+  const listMenuBtn = document.getElementById('list-menu-btn');
+  const listDropdown = document.getElementById('list-dropdown');
+  listMenuBtn?.addEventListener('click', () => listDropdown.toggleAttribute('hidden'));
+
+  const roomMenuBtn = document.getElementById('room-menu-btn');
+  const roomDropdown = document.getElementById('room-dropdown');
+  roomMenuBtn?.addEventListener('click', () => roomDropdown.toggleAttribute('hidden'));
+
+  document.getElementById('new-chat-btn')?.addEventListener('click', () => {
+    document.getElementById('new-chat-modal').removeAttribute('hidden');
+  });
+
+  // PWA Banner
+  const pwaBanner = document.getElementById('pwa-banner');
+  if (localStorage.getItem('flowera_pwa_dismissed') === '1') pwaBanner?.setAttribute('hidden', '');
+  document.getElementById('close-pwa-btn')?.addEventListener('click', () => {
+    pwaBanner?.setAttribute('hidden', '');
+    localStorage.setItem('flowera_pwa_dismissed', '1');
+  });
+  document.getElementById('pwa-trigger-btn')?.addEventListener('click', () => {
+    pwaBanner?.removeAttribute('hidden');
+    localStorage.removeItem('flowera_pwa_dismissed');
+  });
+  document.getElementById('pwa-install-action')?.addEventListener('click', async () => {
+    await window.installFloweraPwa?.();
+    pwaBanner?.setAttribute('hidden', '');
+    localStorage.setItem('flowera_pwa_dismissed', '1');
+  });
+
+  window.openMediaViewer = function (type, url, title) {
+    if (type !== 'image') return;
+    document.getElementById('media-viewer-img').src = url;
+    document.getElementById('media-viewer-title').textContent = title || 'Foto';
+    document.getElementById('media-viewer-download').href = url;
+    document.getElementById('media-viewer-download').setAttribute('download', title || 'foto');
+    document.getElementById('media-viewer-modal').removeAttribute('hidden');
+  };
+
+  function openCallModal(type, target) {
+    document.getElementById('call-title').textContent = type;
+    document.getElementById('call-target').textContent = target;
+    document.getElementById('call-modal').removeAttribute('hidden');
+  }
+
+  function setReply(id, sender, text) {
+    document.getElementById('reply-to-id').value = id;
+    document.getElementById('reply-sender').textContent = sender;
+    document.getElementById('reply-text').textContent = text;
+    document.getElementById('reply-preview').removeAttribute('hidden');
+    document.getElementById('message-input')?.focus();
+  }
+
+  function clearReply() {
+    document.getElementById('reply-to-id').value = '';
+    document.getElementById('reply-preview').setAttribute('hidden', '');
+  }
+
+  function insertEmoji(em) {
+    const input = document.getElementById('message-input');
+    if (input) {
+      input.value += em;
+      input.focus();
+    }
+    document.getElementById('emoji-popover')?.setAttribute('hidden', '');
+  }
+
+  function updateAttachmentBadge(input) {
+    const badge = document.getElementById('attachment-badge');
+    if (input.files.length > 0) {
+      badge.textContent = '📎 ' + input.files[0].name;
+      badge.removeAttribute('hidden');
+    } else {
+      badge.setAttribute('hidden', '');
+    }
+  }
+
+  async function toggleStar(messageId, btn) {
+    const res = await fetch(`/messages/${messageId}/star`, {
+      method: 'POST',
+      headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+    });
+    if (res.ok) {
+      const data = await res.json();
+      btn.classList.toggle('text-warning', data.starred);
+      btn.classList.toggle('opacity-100', data.starred);
+    }
+  }
+
+  // Live Chat List Search (instant filter without reload)
+  document.getElementById('chat-list-search')?.addEventListener('input', (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    document.querySelectorAll('.chat-list-item').forEach((item) => {
+      const text = item.textContent.toLowerCase();
+      item.style.display = (!q || text.includes(q)) ? 'flex' : 'none';
+    });
+  });
+
+  // Keyboard shortcuts
+  document.addEventListener('keydown', (e) => {
+    if (e.ctrlKey && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      document.getElementById('chat-list-search')?.focus();
+    }
+  });
+
+  // Real-time In-Chat Search (Highlight + Up/Down Navigation)
+  let searchMatches = [];
+  let searchIndex = -1;
+  const inChatSearchInput = document.getElementById('in-chat-search-input');
+  const inChatSearchCount = document.getElementById('in-chat-search-count');
+
+  function clearSearchHighlights() {
+    if (!feed) return;
+    feed.querySelectorAll('[data-message-id] p.whitespace-pre-line').forEach((p) => {
+      if (p.dataset.origText !== undefined) {
+        p.textContent = p.dataset.origText;
+      }
+    });
+    searchMatches = [];
+    searchIndex = -1;
+    if (inChatSearchCount) inChatSearchCount.textContent = '0/0';
+  }
+
+  function runChatSearch() {
+    clearSearchHighlights();
+    const q = (inChatSearchInput?.value || '').trim();
+    if (!q || !feed) return;
+
+    const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(`(${escaped})`, 'gi');
+
+    feed.querySelectorAll('[data-message-id] p.whitespace-pre-line').forEach((p) => {
+      if (p.dataset.origText === undefined) {
+        p.dataset.origText = p.textContent;
+      }
+      const orig = p.dataset.origText;
+      if (!regex.test(orig)) return;
+      regex.lastIndex = 0;
+
+      const parts = orig.split(regex);
+      p.innerHTML = parts.map((part, idx) =>
+        idx % 2 === 1
+          ? `<mark class="chat-search-mark bg-warning-container text-on-warning-container rounded px-0.5">${part.replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]))}</mark>`
+          : part.replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]))
+      ).join('');
+    });
+
+    searchMatches = Array.from(feed.querySelectorAll('mark.chat-search-mark'));
+    if (searchMatches.length > 0) {
+      searchIndex = searchMatches.length - 1;
+      focusSearchMatch();
+    }
+  }
+
+  function focusSearchMatch() {
+    searchMatches.forEach((m, i) => {
+      m.classList.toggle('ring-2', i === searchIndex);
+      m.classList.toggle('ring-light-primary', i === searchIndex);
+    });
+    if (inChatSearchCount) {
+      inChatSearchCount.textContent = `${searchIndex + 1}/${searchMatches.length}`;
+    }
+    searchMatches[searchIndex]?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  window.jumpChatSearch = function (dir) {
+    if (searchMatches.length === 0) return;
+    searchIndex = (searchIndex + dir + searchMatches.length) % searchMatches.length;
+    focusSearchMatch();
+  };
+
+  window.closeChatSearch = function () {
+    if (inChatSearchInput) inChatSearchInput.value = '';
+    clearSearchHighlights();
+    document.getElementById('in-chat-search')?.setAttribute('hidden', '');
+  };
+
+  inChatSearchInput?.addEventListener('input', runChatSearch);
+  inChatSearchInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      window.jumpChatSearch(e.shiftKey ? -1 : -1);
+    }
+  });
+
+  // Real-time Chat List Sync (handles mobile back/bfcache + live updates)
+  async function refreshChatList() {
+    try {
+      const res = await fetch('{{ route('chat.poll-list') }}', { headers: { 'Accept': 'application/json' } });
+      if (!res.ok) return;
+      const data = await res.json();
+      (data.conversations || []).forEach(c => {
+        const item = document.querySelector(`.chat-list-item[data-conv-id="${c.id}"]`);
+        if (!item) return;
+        const timeEl = item.querySelector('[data-last-time]');
+        const prevEl = item.querySelector('[data-last-preview]');
+        if (timeEl) timeEl.textContent = c.last_time;
+        if (prevEl) prevEl.textContent = c.preview;
+        const existingBadge = item.querySelector('[data-unread-badge]');
+        if (c.unread_count > 0) {
+          if (existingBadge) {
+            existingBadge.textContent = c.unread_count;
+          } else {
+            const badgeWrap = item.querySelector('.flex.items-center.gap-1.shrink-0');
+            if (badgeWrap) {
+              const span = document.createElement('span');
+              span.setAttribute('data-unread-badge', '');
+              span.className = 'min-w-[20px] h-5 px-1.5 rounded-full bg-light-primary-container text-light-on-primary text-label-md flex items-center justify-center tabular-nums';
+              span.textContent = c.unread_count;
+              badgeWrap.appendChild(span);
+            }
+          }
+        } else if (existingBadge) {
+          existingBadge.remove();
+        }
+      });
+    } catch (e) {}
+  }
+
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) refreshChatList();
+  });
+  setInterval(refreshChatList, 4000);
+
+  // Real-time AJAX Send + Instant Chat Switch + Polling
+  @if($activeConversation)
+    const msgForm = document.getElementById('message-form');
+    const msgInput = document.getElementById('message-input');
+    const enterToSend = {{ $settings->enter_to_send ? 'true' : 'false' }};
+    @php
+      $initialGroupMembers = $activeConversation->isGroup()
+          ? $activeConversation->participants->where('id', '!=', $user->id)->map(fn($p) => [
+              'id' => $p->id,
+              'name' => $p->name,
+              'initials' => $p->initials,
+              'division' => $p->division,
+          ])->values()
+          : [];
+    @endphp
+    let currentConvId = {{ $activeConversation->id }};
+    let currentIsGroup = {{ $activeConversation->isGroup() ? 'true' : 'false' }};
+    let currentGroupMembers = @json($initialGroupMembers);
+    let lastMsgId = {{ $messages->last()?->id ?? 0 }};
+
+    const mentionPopover = document.getElementById('mention-popover');
+    msgInput?.addEventListener('input', () => {
+      if (!currentIsGroup || !mentionPopover) {
+        mentionPopover?.setAttribute('hidden', '');
+        return;
+      }
+      const val = msgInput.value;
+      const match = val.match(/@([^\s@]*)$/);
+      if (!match) {
+        mentionPopover.setAttribute('hidden', '');
+        return;
+      }
+      const q = match[1].toLowerCase();
+      const allOption = ('all'.includes(q) || 'semua'.includes(q))
+        ? [{ name: 'all', initials: '@', division: 'Mention semua anggota grup' }]
+        : [];
+      const filtered = [...allOption, ...currentGroupMembers.filter(m => m.name.toLowerCase().includes(q))];
+      if (filtered.length === 0) {
+        mentionPopover.setAttribute('hidden', '');
+        return;
+      }
+      mentionPopover.innerHTML = filtered.map(m => `
+        <button type="button" onclick="insertMention('${m.name.replace(/'/g, "\\'")}')" class="w-full px-3 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high flex items-center gap-2.5 text-left cursor-pointer">
+          <span class="w-7 h-7 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center text-label-sm shrink-0">${m.initials}</span>
+          <span class="min-w-0 flex-1">
+            <span class="block text-body-sm font-semibold truncate">${m.name}</span>
+            <span class="block text-label-sm text-light-on-surface-variant truncate">${m.division}</span>
+          </span>
+        </button>
+      `).join('');
+      mentionPopover.removeAttribute('hidden');
+    });
+
+    window.insertMention = function (name) {
+      if (!msgInput) return;
+      msgInput.value = msgInput.value.replace(/@([^\s@]*)$/, `@${name} `);
+      mentionPopover?.setAttribute('hidden', '');
+      msgInput.focus();
+    };
+
+    const convCache = new Map();
+
+    async function fetchConvData(convId) {
+      const res = await fetch(`/chat/${convId}/data`, {
+        headers: { 'Accept': 'application/json' },
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      convCache.set(convId, { data, ts: Date.now() });
+      return data;
+    }
+
+    document.querySelectorAll('.chat-list-item').forEach((item) => {
+      const cid = Number(item.dataset.convId);
+      const prefetch = () => {
+        const c = convCache.get(cid);
+        if (!c || (Date.now() - c.ts) > 15000) fetchConvData(cid).catch(() => {});
+      };
+      item.addEventListener('pointerenter', prefetch, { passive: true });
+      item.addEventListener('touchstart', prefetch, { passive: true });
+    });
+
+    function applyConversationData(data, url, pushHistory) {
+      currentConvId = data.id;
+      currentIsGroup = !!data.is_group;
+      currentGroupMembers = data.group_members || [];
+      mentionPopover?.setAttribute('hidden', '');
+      lastMsgId = 0;
+
+      // Update sidebar active state & clear unread badge
+      document.querySelectorAll('.chat-list-item').forEach((el) => {
+        const isTarget = Number(el.dataset.convId) === currentConvId;
+        el.classList.toggle('bg-light-surface-container-low', isTarget);
+        el.classList.toggle('dark:bg-dark-surface-container', isTarget);
+        if (isTarget) el.querySelector('[data-unread-badge]')?.remove();
+      });
+
+      // Update header
+      document.getElementById('chat-header-link').href = data.header_link;
+      const avatarEl = document.getElementById('chat-header-avatar');
+      avatarEl.textContent = data.initials;
+      avatarEl.className = `w-10 h-10 rounded-full ${currentIsGroup ? 'bg-light-primary-container text-light-on-primary' : 'bg-light-secondary-container text-light-on-secondary-container'} flex items-center justify-center font-headline text-title-md shrink-0`;
+      document.getElementById('chat-header-name').textContent = data.name;
+      document.getElementById('chat-header-subtitle').textContent = data.subtitle;
+      document.getElementById('chat-info-btn').href = data.header_link;
+      document.getElementById('chat-info-label').textContent = currentIsGroup ? 'Info Grup' : 'Info Kontak';
+      document.getElementById('chat-menu-info-link').href = data.header_link;
+      document.getElementById('chat-menu-info-link').textContent = currentIsGroup ? 'Info grup' : 'Info kontak';
+
+      // Update forms & search
+      window.closeChatSearch?.();
+      document.getElementById('chat-mute-form').action = `/chat/${currentConvId}/mute`;
+      document.getElementById('chat-mute-label').textContent = data.participant.is_muted ? 'Bunyikan notifikasi' : 'Bisukan notifikasi';
+      document.getElementById('chat-favorite-form').action = `/chat/${currentConvId}/favorite`;
+      document.getElementById('chat-favorite-label').textContent = data.participant.is_favorite ? 'Hapus dari favorit' : 'Tambah ke favorit';
+      document.getElementById('chat-archive-form').action = `/chat/${currentConvId}/archive`;
+      document.getElementById('chat-archive-label').textContent = data.participant.is_archived ? 'Keluarkan dari arsip' : 'Arsipkan chat';
+      document.getElementById('chat-unread-form').action = `/chat/${currentConvId}/unread`;
+      document.getElementById('chat-clear-form').action = `/chat/${currentConvId}/clear`;
+      document.getElementById('chat-delete-form').action = `/chat/${currentConvId}`;
+      if (msgForm) msgForm.action = `/chat/${currentConvId}/messages`;
+
+      // Render messages
+      feed.innerHTML = `<div class="self-center px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/50 text-label-md text-light-on-surface-variant shadow-sm">Hari ini</div>`;
+      (data.messages || []).forEach((m) => {
+        appendMessage(m);
+        lastMsgId = Math.max(lastMsgId, m.id);
+      });
+      scrollFeedToBottom();
+      clearReply();
+      roomDropdown?.setAttribute('hidden', '');
+
+      if (pushHistory) {
+        history.pushState({ convId: currentConvId }, '', url);
+      }
+    }
+
+    window.openConversation = async function (event, convId, url, pushHistory = true) {
+      if (window.innerWidth < 1024) return true;
+      if (event) event.preventDefault();
+      if (convId === currentConvId && pushHistory) return false;
+
+      const cached = convCache.get(convId);
+      if (cached && (Date.now() - cached.ts) < 15000) {
+        applyConversationData(cached.data, url, pushHistory);
+        fetchConvData(convId).catch(() => {});
+        return false;
+      }
+
+      const data = await fetchConvData(convId);
+      if (!data) {
+        window.location.href = url;
+        return false;
+      }
+      applyConversationData(data, url, pushHistory);
+      return false;
+    };
+
+    window.addEventListener('popstate', (e) => {
+      if (e.state?.convId) {
+        window.openConversation(null, e.state.convId, `/chat/${e.state.convId}`, false);
+      }
+    });
+
+    if (msgInput) {
+      msgInput.addEventListener('input', () => {
+        msgInput.style.height = 'auto';
+        msgInput.style.height = Math.min(msgInput.scrollHeight, 112) + 'px';
+      });
+      msgInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          const isMobile = window.innerWidth < 1024;
+          if (!enterToSend || isMobile || e.shiftKey) {
+            return; // Allow newline
+          }
+          e.preventDefault();
+          msgForm?.requestSubmit();
+        }
+      });
+    }
+
+    let oldestMsgId = {{ $messages->first()?->id ?? 0 }};
+    let isLoadingOlder = false;
+    let hasMoreOlder = {{ $messages->count() >= 40 ? 'true' : 'false' }};
+
+    // Infinite scroll up to load older messages
+    feed?.addEventListener('scroll', async () => {
+      if (feed.scrollTop < 60 && hasMoreOlder && !isLoadingOlder && oldestMsgId > 0) {
+        isLoadingOlder = true;
+        const prevHeight = feed.scrollHeight;
+        try {
+          const res = await fetch(`/chat/${currentConvId}/messages?before_id=${oldestMsgId}&limit=30`, {
+            headers: { 'Accept': 'application/json' },
+          });
+          if (res.ok) {
+            const data = await res.json();
+            const older = data.messages || [];
+            hasMoreOlder = !!data.has_more;
+            if (older.length > 0) {
+              oldestMsgId = older[0].id;
+              const datePill = feed.firstElementChild;
+              older.forEach((m) => {
+                const el = buildMessageElement(m);
+                if (datePill && datePill.nextSibling) {
+                  feed.insertBefore(el, datePill.nextSibling);
+                } else {
+                  feed.appendChild(el);
+                }
+              });
+              feed.scrollTop = feed.scrollHeight - prevHeight;
+            }
+          }
+        } catch (e) {}
+        isLoadingOlder = false;
+      }
+    });
+
+    // Optimistic UI Send + Retry on failure
+    let isSendingMessage = false;
+    msgForm?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (isSendingMessage) return;
+
+      const bodyVal = (msgInput?.value || '').trim();
+      const hasFile = document.getElementById('attachment-input')?.files?.length > 0;
+      if (!bodyVal && !hasFile) return;
+
+      isSendingMessage = true;
+      const formData = new FormData(msgForm);
+      const tempId = 'temp-' + Date.now();
+      const tempMsg = {
+        id: tempId,
+        is_mine: true,
+        sender_name: @json($user->name),
+        body: bodyVal || null,
+        attachment_name: hasFile ? document.getElementById('attachment-input').files[0].name : null,
+        time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace(':', '.'),
+        status: 'sending',
+      };
+
+      const tempEl = buildMessageElement(tempMsg);
+      feed.appendChild(tempEl);
+      scrollFeedToBottom(true);
+
+      msgForm.reset();
+      if (msgInput) msgInput.style.height = 'auto';
+      clearReply();
+      document.getElementById('attachment-badge')?.setAttribute('hidden', '');
+
+      const fileInput = document.getElementById('attachment-input');
+      const attachedFile = fileInput?.files?.[0] || null;
+      const CHUNK_THRESHOLD = 2 * 1024 * 1024; // 2 MB
+
+      if (attachedFile && attachedFile.size > CHUNK_THRESHOLD) {
+        let aborted = false;
+        const abortController = new AbortController();
+        const statusEl = tempEl.querySelector('[data-msg-status]');
+        const progressWrap = document.createElement('div');
+        progressWrap.className = 'mt-1.5 flex items-center gap-2 text-label-sm';
+        progressWrap.innerHTML = `<div class="flex-1 h-1.5 rounded-full bg-white/25 overflow-hidden"><div data-chunk-bar class="h-full bg-white transition-all" style="width:0%"></div></div><span data-chunk-pct>0%</span><button type="button" data-chunk-cancel class="underline cursor-pointer">Batal</button>`;
+        tempEl.appendChild(progressWrap);
+        progressWrap.querySelector('[data-chunk-cancel]').onclick = () => {
+          aborted = true;
+          abortController.abort();
+          tempEl.remove();
+          isSendingMessage = false;
+        };
+
+        try {
+          const chunkSize = 2 * 1024 * 1024;
+          const totalChunks = Math.ceil(attachedFile.size / chunkSize);
+          const initRes = await fetch(`/uploads/chunked/${currentConvId}/init`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+            body: JSON.stringify({
+              original_name: attachedFile.name,
+              mime_type: attachedFile.type || 'application/octet-stream',
+              total_size: attachedFile.size,
+              total_chunks: totalChunks,
+              caption: bodyVal || null,
+            }),
+            signal: abortController.signal,
+          });
+          const initData = await initRes.json();
+          if (!initRes.ok) throw new Error(initData.error || 'Gagal memulai upload');
+
+          for (let i = 0; i < totalChunks; i++) {
+            if (aborted) return;
+            const start = i * chunkSize;
+            const blob = attachedFile.slice(start, Math.min(start + chunkSize, attachedFile.size));
+            const fd = new FormData();
+            fd.append('chunk_index', String(i));
+            fd.append('chunk', blob, 'chunk.part');
+            const cRes = await fetch(`/uploads/chunked/${initData.upload_id}/chunk`, {
+              method: 'POST',
+              headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+              body: fd,
+              signal: abortController.signal,
+            });
+            if (!cRes.ok) throw new Error('Gagal mengupload potongan ke-' + i);
+            const pct = Math.round(((i + 1) / totalChunks) * 100);
+            progressWrap.querySelector('[data-chunk-bar]').style.width = pct + '%';
+            progressWrap.querySelector('[data-chunk-pct]').textContent = pct + '%';
+          }
+
+          const compRes = await fetch(`/uploads/chunked/${initData.upload_id}/complete`, {
+            method: 'POST',
+            headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+            signal: abortController.signal,
+          });
+          const compData = await compRes.json();
+          if (!compRes.ok) throw new Error(compData.error || 'Gagal menggabungkan file');
+          tempEl.remove();
+          if (compData.message) {
+            appendMessage(compData.message);
+            lastMsgId = Math.max(lastMsgId, compData.message.id);
+          }
+        } catch (err) {
+          if (!aborted && statusEl) {
+            statusEl.textContent = 'Gagal: ' + (err.message || 'Upload error');
+          }
+        } finally {
+          isSendingMessage = false;
+        }
+        return;
+      }
+
+      const sendRequest = async () => {
+        try {
+          const res = await fetch(msgForm.action, {
+            method: 'POST',
+            headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+            body: formData,
+          });
+          if (!res.ok) throw new Error('Send failed');
+          const data = await res.json();
+          if (data.message) {
+            tempEl.remove();
+            appendMessage(data.message);
+            lastMsgId = Math.max(lastMsgId, data.message.id);
+          }
+        } catch (err) {
+          const statusEl = tempEl.querySelector('[data-msg-status]');
+          if (statusEl) {
+            statusEl.innerHTML = `<span class="text-light-error-container text-label-sm flex items-center gap-1 cursor-pointer underline" title="Gagal mengirim">Gagal • Kirim ulang</span>`;
+            statusEl.onclick = () => {
+              statusEl.innerHTML = `<span class="material-symbols-outlined text-[15px] opacity-75">schedule</span>`;
+              sendRequest();
+            };
+          }
+        } finally {
+          isSendingMessage = false;
+        }
+      };
+
+      await sendRequest();
+    });
+
+    function buildMessageElement(m) {
+      const div = document.createElement('div');
+      div.dataset.messageId = m.id;
+      div.className = `group relative max-w-[85%] lg:max-w-lg rounded-lg px-gutter-lg py-gutter-md shadow-sm ${m.is_mine ? 'self-end bg-light-primary-container text-light-on-primary rounded-tr-sm' : 'self-start bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface rounded-tl-sm border border-light-outline-variant/40'}`;
+
+      let html = '';
+      if (!m.is_mine && currentIsGroup) {
+        html += `<p class="text-label-md text-light-primary mb-1">${escapeHtml(m.sender_name)}</p>`;
+      }
+      if (m.reply_to) {
+        html += `<div class="px-gutter-md py-gutter-sm mb-gutter-sm rounded ${m.is_mine ? 'bg-black/15 border-l-4 border-white/70' : 'bg-light-surface-container-low border-l-4 border-light-primary'}"><p class="text-label-md">${escapeHtml(m.reply_to.sender_name)}</p><p class="text-body-sm truncate">${escapeHtml(m.reply_to.body)}</p></div>`;
+      }
+      if (m.attachment_url) {
+        const attType = m.attachment_type || '';
+        const attName = escapeHtml(m.attachment_name || 'Lampiran');
+        if (attType.startsWith('image/')) {
+          html += `<div class="mb-2"><img src="${m.attachment_url}" alt="${attName}" onclick="window.openMediaViewer('image', '${m.attachment_url}', '${attName.replace(/'/g, "\\'")}')" class="max-h-64 w-full rounded-lg object-cover cursor-pointer hover:opacity-95 transition-opacity"></div>`;
+        } else if (attType.startsWith('video/')) {
+          html += `<div class="mb-2"><video controls playsinline preload="metadata" class="max-h-64 w-full rounded-lg bg-black"><source src="${m.attachment_url}" type="${escapeHtml(attType)}"></video></div>`;
+        } else if (attType.startsWith('audio/')) {
+          html += `<div class="mb-2"><audio controls preload="metadata" class="w-full max-w-xs"><source src="${m.attachment_url}" type="${escapeHtml(attType)}"></audio></div>`;
+        } else {
+          html += `<div class="mb-2"><a href="${m.attachment_url}" download="${attName}" class="flex items-center gap-3 px-3 py-2.5 rounded-lg ${m.is_mine ? 'bg-black/15 text-white hover:bg-black/25' : 'bg-light-surface-container-low text-light-on-surface hover:bg-light-surface-container'} transition-colors"><span class="w-9 h-9 rounded-lg ${m.is_mine ? 'bg-white/20 text-white' : 'bg-light-primary/10 text-light-primary'} flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-[20px]">description</span></span><div class="min-w-0 flex-1"><p class="text-body-sm font-semibold truncate">${attName}</p><p class="text-label-sm opacity-80">Ketuk untuk mengunduh</p></div><span class="material-symbols-outlined text-[20px] shrink-0">download</span></a></div>`;
+        }
+      }
+      if (m.body) {
+        html += `<p class="text-body-md text-pretty whitespace-pre-line">${escapeHtml(m.body)}</p>`;
+      }
+      let tickHtml = '';
+      if (m.is_mine) {
+        if (m.status === 'sending') {
+          tickHtml = '<span data-msg-status class="material-symbols-outlined text-[15px] opacity-75" title="Mengirim">schedule</span>';
+        } else if (m.is_read) {
+          tickHtml = '<span data-msg-status class="material-symbols-outlined text-[16px] text-[#7DD3FC]" title="Dibaca">done_all</span>';
+        } else if (currentIsGroup) {
+          tickHtml = '<span data-msg-status class="material-symbols-outlined text-[16px] text-light-on-primary-container/75" title="Terkirim">done_all</span>';
+        } else {
+          tickHtml = '<span data-msg-status class="material-symbols-outlined text-[16px] text-light-on-primary-container/75" title="Terkirim">done</span>';
+        }
+      }
+      html += `<div class="flex items-center justify-end gap-1.5 mt-1"><span class="text-body-sm tabular-nums">${m.time}</span>${tickHtml}</div>`;
+      div.innerHTML = html;
+      return div;
+    }
+
+    function appendMessage(m) {
+      if (document.querySelector(`[data-message-id="${m.id}"]`)) return;
+      const wasAtBottom = (feed.scrollHeight - feed.scrollTop - feed.clientHeight) < 120;
+      const div = buildMessageElement(m);
+      feed.appendChild(div);
+      if (wasAtBottom || m.is_mine) {
+        scrollFeedToBottom(true);
+        document.getElementById('new-msg-pill')?.setAttribute('hidden', '');
+      } else {
+        document.getElementById('new-msg-pill')?.removeAttribute('hidden');
+        scrollToBottomBtn?.removeAttribute('hidden');
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '').replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+    }
+
+    const soundEnabled = {{ $settings->notification_sound ? 'true' : 'false' }};
+    const soundType = @json($settings->notification_sound_type ?? 'chime');
+    function playNotificationChime() {
+      if (!soundEnabled) return;
+      window.previewFloweraSound?.(soundType);
+    }
+
+    // Pusher Realtime Channels (no queue worker required)
+    const pusherKey = @json(config('broadcasting.connections.pusher.key'));
+    const pusherCluster = @json(config('broadcasting.connections.pusher.options.cluster', 'ap1'));
+    let pusherConnected = false;
+    let activeConvChannel = null;
+    let typingTimer = null;
+    let lastTypingSent = 0;
+
+    if (window.Pusher && pusherKey) {
+      const pusher = new Pusher(pusherKey, {
+        cluster: pusherCluster,
+        authEndpoint: '/broadcasting/auth',
+        auth: { headers: { 'X-CSRF-TOKEN': csrfToken } },
+      });
+
+      let wasDisconnected = false;
+      pusher.connection.bind('state_change', (states) => {
+        const nowConnected = states.current === 'connected';
+        if (nowConnected && wasDisconnected) {
+          // Sync missed messages after temporary disconnect / airplane mode
+          fetch(`/chat/${currentConvId}/poll?after_id=${lastMsgId}`, {
+            headers: { 'Accept': 'application/json' },
+          }).then(r => r.ok ? r.json() : null).then(data => {
+            if (!data) return;
+            (data.messages || []).forEach(m => {
+              appendMessage(m);
+              lastMsgId = Math.max(lastMsgId, m.id);
+            });
+          }).catch(() => {});
+        }
+        if (!nowConnected) wasDisconnected = true;
+        pusherConnected = nowConnected;
+        const badge = document.getElementById('pusher-debug-badge');
+        if (badge) {
+          badge.textContent = 'WS: ' + states.current;
+          badge.className = `px-2 py-0.5 rounded-full text-label-sm font-mono ${pusherConnected ? 'bg-success-container text-on-success-container' : 'bg-warning-container text-on-warning-container'}`;
+        }
+      });
+      pusher.connection.bind('error', (err) => {
+        console.error('[FlowEra Pusher Error]', err);
+      });
+
+      pusher.subscribe('presence-flowera.online');
+
+      const userChannel = pusher.subscribe('private-user.{{ $user->id }}');
+      userChannel.bind('message.sent', (data) => {
+        const cid = data.conversation_id;
+        const item = document.querySelector(`.chat-list-item[data-conv-id="${cid}"]`);
+        if (item && data.conversation_preview) {
+          const timeEl = item.querySelector('[data-last-time]');
+          const prevEl = item.querySelector('[data-last-preview]');
+          if (timeEl) timeEl.textContent = data.conversation_preview.last_time;
+          if (prevEl) prevEl.textContent = data.conversation_preview.preview;
+          item.parentElement?.prepend(item);
+
+          if (cid !== currentConvId && data.conversation_preview.sender_id !== {{ $user->id }}) {
+            playNotificationChime();
+            const existing = item.querySelector('[data-unread-badge]');
+            if (existing) {
+              existing.textContent = Number(existing.textContent || 0) + 1;
+            } else {
+              const wrap = item.querySelector('.flex.items-center.gap-1.shrink-0');
+              if (wrap) {
+                const span = document.createElement('span');
+                span.setAttribute('data-unread-badge', '');
+                span.className = 'min-w-[20px] h-5 px-1.5 rounded-full bg-light-primary-container text-light-on-primary text-label-md flex items-center justify-center tabular-nums';
+                span.textContent = '1';
+                wrap.appendChild(span);
+              }
+            }
+          }
+        }
+      });
+
+      window.subscribeConvChannel = function (convId) {
+        if (activeConvChannel) {
+          pusher.unsubscribe(activeConvChannel.name);
+        }
+        activeConvChannel = pusher.subscribe(`private-conversation.${convId}`);
+        activeConvChannel.bind('message.sent', (data) => {
+          if (data.conversation_id !== currentConvId) return;
+          if (data.message && data.message.sender_id !== {{ $user->id }}) {
+            appendMessage(data.message);
+            lastMsgId = Math.max(lastMsgId, data.message.id);
+            playNotificationChime();
+            fetch(`/chat/${currentConvId}/read`, {
+              method: 'POST',
+              headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+            }).catch(() => {});
+          }
+        });
+        activeConvChannel.bind('messages.read', (data) => {
+          if (data.conversation_id !== currentConvId) return;
+          feed.querySelectorAll('[data-msg-status]').forEach((el) => {
+            el.textContent = 'done_all';
+            el.classList.remove('text-light-on-primary-container/75');
+            el.classList.add('text-[#7DD3FC]');
+          });
+        });
+        activeConvChannel.bind('client-typing', (data) => {
+          if (data.user_id === {{ $user->id }}) return;
+          const sub = document.getElementById('chat-header-subtitle');
+          if (!sub) return;
+          if (!sub.dataset.origText) sub.dataset.origText = sub.textContent;
+          sub.textContent = currentIsGroup ? `${data.name} sedang mengetik...` : 'sedang mengetik...';
+          if (typingTimer) clearTimeout(typingTimer);
+          typingTimer = setTimeout(() => {
+            if (sub.dataset.origText) sub.textContent = sub.dataset.origText;
+          }, 3000);
+        });
+      };
+
+      window.subscribeConvChannel(currentConvId);
+
+      msgInput?.addEventListener('input', () => {
+        if (!activeConvChannel || !pusherConnected) return;
+        const now = Date.now();
+        if (now - lastTypingSent > 2000) {
+          lastTypingSent = now;
+          activeConvChannel.trigger('client-typing', {
+            user_id: {{ $user->id }},
+            name: @json($user->name),
+          });
+        }
+      });
+    }
+
+    let lastToastKey = '';
+    let toastTimer = null;
+    const popupToastEl = document.getElementById('popup-notification');
+    if (popupToastEl) {
+      let startX = 0, startY = 0, curX = 0, curY = 0, dragging = false;
+      const onStart = (x, y) => {
+        dragging = true;
+        startX = x; startY = y; curX = 0; curY = 0;
+        popupToastEl.style.transition = 'none';
+      };
+      const onMove = (x, y) => {
+        if (!dragging) return;
+        curX = x - startX;
+        curY = Math.min(0, y - startY);
+        popupToastEl.style.transform = `translate(${curX}px, ${curY}px)`;
+        popupToastEl.style.opacity = Math.max(0.2, 1 - (Math.abs(curX) + Math.abs(curY)) / 140);
+      };
+      const onEnd = () => {
+        if (!dragging) return;
+        dragging = false;
+        popupToastEl.style.transition = '';
+        if (Math.abs(curX) > 60 || curY < -40) {
+          popupToastEl.style.transform = `translate(${curX > 0 ? 200 : (curX < 0 ? -200 : 0)}px, ${curY < -40 ? -120 : 0}px)`;
+          popupToastEl.style.opacity = '0';
+          if (toastTimer) clearTimeout(toastTimer);
+          setTimeout(() => {
+            popupToastEl.setAttribute('hidden', '');
+            popupToastEl.style.transform = '';
+            popupToastEl.style.opacity = '';
+          }, 180);
+        } else {
+          popupToastEl.style.transform = '';
+          popupToastEl.style.opacity = '';
+        }
+      };
+      popupToastEl.addEventListener('touchstart', (e) => onStart(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+      popupToastEl.addEventListener('touchmove', (e) => onMove(e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+      popupToastEl.addEventListener('touchend', onEnd);
+      popupToastEl.addEventListener('mousedown', (e) => { if (!e.target.closest('a,button')) onStart(e.clientX, e.clientY); });
+      window.addEventListener('mousemove', (e) => onMove(e.clientX, e.clientY));
+      window.addEventListener('mouseup', onEnd);
+    }
+    setInterval(async () => {
+      if (pusherConnected) return;
+      try {
+        const res = await fetch(`/chat/${currentConvId}/poll?after_id=${lastMsgId}`, {
+          headers: { 'Accept': 'application/json' },
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        let hasIncoming = false;
+        (data.messages || []).forEach(m => {
+          appendMessage(m);
+          lastMsgId = Math.max(lastMsgId, m.id);
+          if (!m.is_mine) hasIncoming = true;
+        });
+        if (hasIncoming) playNotificationChime();
+
+        @if($settings->popup_notifications)
+        if (data.toast) {
+          const toastKey = `${data.toast.conversation_id}-${data.toast.time}-${data.toast.body}`;
+          if (toastKey !== lastToastKey) {
+            lastToastKey = toastKey;
+            if (!hasIncoming) playNotificationChime();
+            document.getElementById('toast-sender').textContent = `Pesan Baru • ${data.toast.sender_name}`;
+            document.getElementById('toast-time').textContent = data.toast.time;
+            document.getElementById('toast-body').textContent = data.toast.body;
+            document.getElementById('toast-link').href = `/chat/${data.toast.conversation_id}`;
+            const toastEl = document.getElementById('popup-notification');
+            toastEl?.removeAttribute('hidden');
+            if (toastTimer) clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toastEl?.setAttribute('hidden', ''), 3000);
+          }
+        }
+        @endif
+      } catch (err) {}
+    }, 4000);
+  @endif
+})();
+</script>
+@endpush
