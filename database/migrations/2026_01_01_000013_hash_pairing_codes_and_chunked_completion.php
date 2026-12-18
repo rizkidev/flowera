@@ -10,9 +10,17 @@ return new class extends Migration
     public function up(): void
     {
         // Pairing codes: store only a SHA-256 hash, wipe plaintext.
-        if (Schema::hasTable('muse_pairing_codes') && ! Schema::hasColumn('muse_pairing_codes', 'code_hash')) {
+        if (Schema::hasTable('muse_pairing_codes')) {
+            if (! Schema::hasColumn('muse_pairing_codes', 'code_hash')) {
+                Schema::table('muse_pairing_codes', function (Blueprint $table) {
+                    $table->string('code_hash', 64)->nullable()->unique()->after('code');
+                });
+            }
+            // Make code nullable BEFORE wiping plaintext, otherwise the
+            // update below fails on the NOT NULL constraint. Safe to
+            // re-run after a partial failure.
             Schema::table('muse_pairing_codes', function (Blueprint $table) {
-                $table->string('code_hash', 64)->nullable()->unique()->after('code');
+                $table->string('code', 24)->nullable()->change();
             });
             DB::table('muse_pairing_codes')->whereNotNull('code')->orderBy('id')
                 ->each(function ($row) {
@@ -21,9 +29,6 @@ return new class extends Migration
                         'code' => null,
                     ]);
                 });
-            Schema::table('muse_pairing_codes', function (Blueprint $table) {
-                $table->string('code', 24)->nullable()->change();
-            });
         }
 
         // Chunked uploads: idempotent completion.
