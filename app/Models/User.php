@@ -65,6 +65,8 @@ class User extends Authenticatable
     {
         return match ($this->role) {
             'super_admin' => 'Super Admin',
+            'co_admin' => 'Co-Admin',
+            'founder' => 'Founder',
             'admin_divisi' => 'Admin Divisi',
             'tamu' => 'Tamu',
             'staff' => 'Staff',
@@ -85,7 +87,9 @@ class User extends Authenticatable
     {
         $role = strtolower((string) $this->role);
 
-        return in_array($role, ['founder', 'super_admin', 'admin_divisi', 'admin'], true);
+        // co_admin = full admin access (granted to Anto General
+        // Manager by Pak Riza) so he can help via chat.
+        return in_array($role, ['founder', 'super_admin', 'co_admin', 'admin_divisi', 'admin'], true);
     }
 
     public function settings(): HasOne

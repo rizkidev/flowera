@@ -21,7 +21,7 @@ class AdminController extends Controller
         $filter = $request->query('filter', 'all');
 
         $allUsers = User::all();
-        $adminRoles = ['founder', 'super_admin', 'admin_divisi', 'admin'];
+        $adminRoles = ['founder', 'super_admin', 'co_admin', 'admin_divisi', 'admin'];
         $stats = [
             'total' => $allUsers->count(),
             'divisions' => $allUsers->pluck('division')->unique()->count(),
@@ -59,6 +59,7 @@ class AdminController extends Controller
             ? Role::orderBy('name')->get()
             : collect([
                 (object) ['slug' => 'super_admin', 'name' => 'Super Admin', 'is_system' => true],
+                (object) ['slug' => 'co_admin', 'name' => 'Co-Admin', 'is_system' => true],
                 (object) ['slug' => 'admin_divisi', 'name' => 'Admin Divisi', 'is_system' => true],
                 (object) ['slug' => 'staff', 'name' => 'Staff', 'is_system' => true],
                 (object) ['slug' => 'tamu', 'name' => 'Tamu', 'is_system' => true],

@@ -13,7 +13,7 @@ class EnsureUserIsAdmin
         $user = $request->user();
 
         if (! $user || ! $user->isAdmin()) {
-            abort(403, 'Akses ditolak. Halaman ini khusus Admin Divisi atau Super Admin.');
+            abort(403, 'Akses ditolak. Halaman ini khusus Admin, Co-Admin, atau Super Admin.');
         }
 
         return $next($request);

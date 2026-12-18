@@ -11,6 +11,7 @@ use App\Http\Controllers\MuseWorkerController;
 use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\TokenTrackerController;
+use App\Http\Controllers\WorkerAdminController;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 
@@ -114,6 +115,12 @@ Route::post('/api/worker/conversations/{conversation}/messages', [MuseWorkerCont
 Route::post('/api/worker/conversations/{conversation}/attachments', [ChunkedUploadController::class, 'workerDirectAttachment'])
     ->withoutMiddleware([PreventRequestForgery::class])
     ->name('api.worker.attachments.store');
+
+// Read-only admin summary for a co-admin/super-admin worker (Anto),
+// authenticated by the worker Bearer token; no secrets returned.
+Route::get('/api/worker/admin/summary', [WorkerAdminController::class, 'summary'])
+    ->middleware('throttle:30,1')
+    ->name('api.worker.admin.summary');
 
 // Chunked Resumable Uploads (supports both session auth and Bearer worker token)
 Route::post('/uploads/chunked/{conversation}/init', [ChunkedUploadController::class, 'init'])

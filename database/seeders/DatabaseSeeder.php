@@ -19,6 +19,7 @@ class DatabaseSeeder extends Seeder
     {
         foreach ([
             ['slug' => 'super_admin', 'name' => 'Super Admin', 'description' => 'Akses penuh seluruh sistem', 'is_system' => true],
+            ['slug' => 'co_admin', 'name' => 'Co-Admin', 'description' => 'Akses penuh admin untuk membantu pemilik lewat chat', 'is_system' => true],
             ['slug' => 'admin_divisi', 'name' => 'Admin Divisi', 'description' => 'Kelola pengguna dan grup divisi', 'is_system' => true],
             ['slug' => 'staff', 'name' => 'Staff', 'description' => 'Pengguna internal perusahaan', 'is_system' => true],
             ['slug' => 'tamu', 'name' => 'Tamu', 'description' => 'Akses terbatas eksternal', 'is_system' => true],
