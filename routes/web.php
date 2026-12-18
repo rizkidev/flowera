@@ -112,6 +112,11 @@ Route::post('/api/worker/conversations/{conversation}/messages', [MuseWorkerCont
     ->withoutMiddleware([PreventRequestForgery::class])
     ->name('api.worker.messages.store');
 
+Route::post('/api/worker/avatar-state', [MuseWorkerController::class, 'updateAvatarState'])
+    ->middleware('throttle:60,1')
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->name('api.worker.avatar-state');
+
 Route::post('/api/worker/conversations/{conversation}/attachments', [ChunkedUploadController::class, 'workerDirectAttachment'])
     ->withoutMiddleware([PreventRequestForgery::class])
     ->name('api.worker.attachments.store');
@@ -135,6 +140,7 @@ Route::middleware('throttle:60,1')
         Route::post('/users/{target}/approve', [WorkerAdminController::class, 'approveUser'])->name('users.approve');
         Route::post('/users/{target}/suspend', [WorkerAdminController::class, 'suspendUser'])->name('users.suspend');
         Route::post('/users/{target}/activate', [WorkerAdminController::class, 'activateUser'])->name('users.activate');
+        Route::post('/users/{target}/avatar-animations', [WorkerAdminController::class, 'uploadUserAvatarAnimations'])->name('users.avatar-animations');
 
         Route::get('/roles', [WorkerAdminController::class, 'roles'])->name('roles.index');
         Route::post('/roles', [WorkerAdminController::class, 'storeRole'])->name('roles.store');

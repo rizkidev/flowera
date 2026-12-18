@@ -144,7 +144,7 @@
            onclick="return openConversation(event, {{ $conv->id }}, '{{ route('chat.show', $conv) }}')"
            class="chat-list-item w-full px-gutter-lg py-gutter-md flex items-center gap-gutter-md text-left transition-colors {{ $isActive ? 'bg-light-surface-container-low dark:bg-dark-surface-container' : 'hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/40' }}">
           <div class="relative shrink-0">
-@include('partials.avatar', ['url' => $conv->displayAvatarUrlFor($user->id), 'initials' => $conv->displayInitialsFor($user->id), 'alt' => $conv->displayNameFor($user->id), 'class' => 'w-12 h-12 text-title-md', 'tone' => $conv->isGroup() ? 'bg-light-primary-container text-light-on-primary' : 'bg-light-secondary-container text-light-on-secondary-container'])
+@include('partials.avatar', ['url' => $conv->displayAvatarUrlFor($user->id), 'user_id' => $conv->displayAvatarUserIdFor($user->id), 'state' => $conv->displayAvatarStateFor($user->id), 'initials' => $conv->displayInitialsFor($user->id), 'alt' => $conv->displayNameFor($user->id), 'class' => 'w-12 h-12 text-title-md', 'tone' => $conv->isGroup() ? 'bg-light-primary-container text-light-on-primary' : 'bg-light-secondary-container text-light-on-secondary-container'])
             @if($isOnline)
               <span class="absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-success border-2 border-light-surface-container-lowest"></span>
             @endif
@@ -207,7 +207,7 @@
             <span class="material-symbols-outlined text-[22px]">arrow_back</span>
           </a>
           <a id="chat-header-link" href="{{ $headerLink }}" class="flex items-center gap-gutter-md hover:opacity-85 transition-opacity min-w-0">
-<span id="chat-header-avatar">@include('partials.avatar', ['url' => $activeConversation->displayAvatarUrlFor($user->id), 'initials' => $activeConversation->displayInitialsFor($user->id), 'alt' => $activeConversation->displayNameFor($user->id), 'class' => 'w-10 h-10 text-title-md', 'tone' => $activeConversation->isGroup() ? 'bg-light-primary-container text-light-on-primary' : 'bg-light-secondary-container text-light-on-secondary-container'])</span>
+<span id="chat-header-avatar">@include('partials.avatar', ['url' => $activeConversation->displayAvatarUrlFor($user->id), 'user_id' => $activeConversation->displayAvatarUserIdFor($user->id), 'state' => $activeConversation->displayAvatarStateFor($user->id), 'initials' => $activeConversation->displayInitialsFor($user->id), 'alt' => $activeConversation->displayNameFor($user->id), 'class' => 'w-10 h-10 text-title-md', 'tone' => $activeConversation->isGroup() ? 'bg-light-primary-container text-light-on-primary' : 'bg-light-secondary-container text-light-on-secondary-container'])</span>
             <div class="min-w-0">
               <h2 id="chat-header-name" class="text-title-md text-light-on-surface dark:text-dark-on-surface truncate">{{ $activeConversation->displayNameFor($user->id) }}</h2>
               <p id="chat-header-subtitle" class="text-body-sm text-light-on-surface-variant truncate">
@@ -345,7 +345,7 @@
                class="group relative max-w-[85%] lg:max-w-lg rounded-lg px-gutter-lg py-gutter-md shadow-sm {{ $isMine ? 'self-end bg-light-primary-container text-light-on-primary rounded-tr-sm' : 'self-start bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface rounded-tl-sm border border-light-outline-variant/40 dark:border-dark-outline-variant/40' }}">
 @if(!$isMine && $activeConversation->isGroup())
               <div class="flex items-center gap-1.5 mb-1">
-                @include('partials.avatar', ['url' => $msg->sender->avatar_url, 'initials' => $msg->sender->initials, 'alt' => $msg->sender->name, 'class' => 'w-5 h-5 text-[9px]'])
+                @include('partials.avatar', ['url' => $msg->sender->avatar_url, 'user_id' => $msg->sender->id, 'state' => $msg->sender->avatar_state, 'initials' => $msg->sender->initials, 'alt' => $msg->sender->name, 'class' => 'w-5 h-5 text-[9px]'])
                 <p class="text-label-md text-light-primary dark:text-dark-primary">{{ $msg->sender->name }}</p>
               </div>
             @endif
@@ -521,7 +521,7 @@
           <input type="hidden" name="user_id" value="{{ $contact->id }}">
           <button type="submit" class="w-full py-gutter-md flex items-center justify-between hover:bg-light-surface-container-low rounded-lg px-2 text-left cursor-pointer">
             <div class="flex items-center gap-gutter-md">
-@include('partials.avatar', ['url' => $contact->avatar_url, 'initials' => $contact->initials, 'alt' => $contact->name, 'class' => 'w-10 h-10 text-label-lg'])
+@include('partials.avatar', ['url' => $contact->avatar_url, 'user_id' => $contact->id, 'state' => $contact->avatar_state, 'initials' => $contact->initials, 'alt' => $contact->name, 'class' => 'w-10 h-10 text-label-lg'])
               <div>
                 <p class="text-body-md font-semibold text-light-on-surface dark:text-dark-on-surface">{{ $contact->name }}</p>
                 <p class="text-body-sm text-light-on-surface-variant">{{ $contact->division }} • {{ $contact->is_online ? 'Online' : 'Offline' }}</p>
@@ -836,6 +836,14 @@
         const prevEl = item.querySelector('[data-last-preview]');
         if (timeEl) timeEl.textContent = c.last_time;
         if (prevEl) prevEl.textContent = c.preview;
+        if (c.avatar_user_id && c.avatar_url) {
+          window.floweraApplyAvatarState?.({
+            user_id: c.avatar_user_id,
+            avatar_state: c.avatar_state,
+            avatar_url: c.avatar_url,
+            avatar_animations: c.avatar_animations,
+          });
+        }
         const existingBadge = item.querySelector('[data-unread-badge]');
         if (c.unread_count > 0) {
           if (existingBadge) {
@@ -876,6 +884,8 @@
               'name' => $p->name,
               'initials' => $p->initials,
               'avatar_url' => $p->avatar_url,
+              'avatar_state' => $p->avatar_state,
+              'avatar_animations' => $p->avatar_animation_urls,
               'division' => $p->division,
           ])->values()
           : [];
@@ -908,7 +918,7 @@
       }
       mentionPopover.innerHTML = filtered.map(m => `
         <button type="button" onclick="insertMention('${m.name.replace(/'/g, "\\'")}')" class="w-full px-3 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high flex items-center gap-2.5 text-left cursor-pointer">
-${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm')}
+${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.id, m.avatar_state)}
           <span class="min-w-0 flex-1">
             <span class="block text-body-sm font-semibold truncate">${m.name}</span>
             <span class="block text-label-sm text-light-on-surface-variant truncate">${m.division}</span>
@@ -966,7 +976,8 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm')}
       document.getElementById('chat-header-link').href = data.header_link;
       const avatarEl = document.getElementById('chat-header-avatar');
       avatarEl.innerHTML = avatarHtml(data.avatar_url, data.initials, data.name, 'w-10 h-10 text-title-md',
-        currentIsGroup ? 'bg-light-primary-container text-light-on-primary' : 'bg-light-secondary-container text-light-on-secondary-container');
+        currentIsGroup ? 'bg-light-primary-container text-light-on-primary' : 'bg-light-secondary-container text-light-on-secondary-container',
+        data.avatar_user_id, data.avatar_state);
       document.getElementById('chat-header-name').textContent = data.name;
       document.getElementById('chat-header-subtitle').textContent = data.subtitle;
       document.getElementById('chat-info-btn').href = data.header_link;
@@ -1134,7 +1145,9 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm')}
         is_mine: true,
         sender_name: @json($user->name),
         sender_initials: @json($user->initials),
+        sender_id: {{ $user->id }},
         sender_avatar_url: @json($user->avatar_url),
+        sender_avatar_state: @json($user->avatar_state),
         body: bodyVal || null,
         attachment_name: hasFile ? document.getElementById('attachment-input').files[0].name : null,
         time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace(':', '.'),
@@ -1272,11 +1285,65 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm')}
 
     // Avatar <img> over initials; onerror removes the img so the
     // initials underneath show. Original file: animated WebP moves.
-    function avatarHtml(url, initials, name, sizeClass, tone) {
+    function avatarHtml(url, initials, name, sizeClass, tone, userId, state) {
       const toneCls = tone || 'bg-light-secondary-container text-light-on-secondary-container';
       const img = url ? `<img src="${escapeHtml(url)}" alt="${escapeHtml(name || '')}" loading="lazy" decoding="async" class="absolute inset-0 w-full h-full object-cover" onerror="this.remove()">` : '';
-      return `<span data-avatar class="${sizeClass} rounded-full ${toneCls} flex items-center justify-center font-headline shrink-0 overflow-hidden relative"><span data-avatar-initials aria-hidden="true">${escapeHtml(initials || 'FL')}</span>${img}</span>`;
+      const tag = userId ? ` data-user-avatar-id="${userId}" data-avatar-state="${escapeHtml(state || 'idle')}"` : '';
+      return `<span data-avatar${tag} class="${sizeClass} rounded-full ${toneCls} flex items-center justify-center font-headline shrink-0 overflow-hidden relative"><span data-avatar-initials aria-hidden="true">${escapeHtml(initials || 'FL')}</span>${img}</span>`;
     }
+
+    // Swap every avatar image of one user when their animated-avatar
+    // state changes (idle/working/building/waking/milestone).
+    window.floweraApplyAvatarState = function (data) {
+      if (!data || !data.user_id || !data.avatar_url) return;
+      document.querySelectorAll(`[data-user-avatar-id="${data.user_id}"]`).forEach((el) => {
+        el.dataset.avatarState = data.avatar_state || 'idle';
+        const img = el.tagName === 'IMG' ? el : el.querySelector('img');
+        if (img) {
+          if (img.getAttribute('src') !== data.avatar_url) img.src = data.avatar_url;
+        } else {
+          const created = document.createElement('img');
+          created.src = data.avatar_url;
+          created.alt = '';
+          created.loading = 'lazy';
+          created.decoding = 'async';
+          created.className = 'absolute inset-0 w-full h-full object-cover';
+          created.onerror = () => created.remove();
+          el.appendChild(created);
+        }
+      });
+      if (data.avatar_state_label) {
+        document.querySelectorAll('[data-avatar-state-label]').forEach((el) => {
+          el.textContent = data.avatar_state_label;
+        });
+      }
+      currentGroupMembers = (currentGroupMembers || []).map((m) =>
+        m.id === data.user_id
+          ? { ...m, avatar_url: data.avatar_url, avatar_state: data.avatar_state, avatar_animations: data.avatar_animations }
+          : m);
+      if (window.__floweraBootstrap) {
+        const b = window.__floweraBootstrap;
+        (b.conversations || []).forEach((c) => {
+          if (c.avatar_user_id === data.user_id) {
+            c.avatar_url = data.avatar_url;
+            c.avatar_state = data.avatar_state;
+            c.avatar_animations = data.avatar_animations;
+          }
+        });
+        (b.contacts || []).forEach((c) => {
+          if (c.id === data.user_id) {
+            c.avatar_url = data.avatar_url;
+            c.avatar_state = data.avatar_state;
+            c.avatar_animations = data.avatar_animations;
+          }
+        });
+        if (b.user && b.user.id === data.user_id) {
+          b.user.avatar_url = data.avatar_url;
+          b.user.avatar_state = data.avatar_state;
+          b.user.avatar_animations = data.avatar_animations;
+        }
+      }
+    };
 
     function buildMessageElement(m) {
       const div = document.createElement('div');
@@ -1285,7 +1352,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm')}
 
       let html = '';
       if (!m.is_mine && currentIsGroup) {
-        html += `<div class="flex items-center gap-1.5 mb-1">${avatarHtml(m.sender_avatar_url, m.sender_initials, m.sender_name, 'w-5 h-5 text-[9px]')}<p class="text-label-md text-light-primary">${escapeHtml(m.sender_name)}</p></div>`;
+        html += `<div class="flex items-center gap-1.5 mb-1">${avatarHtml(m.sender_avatar_url, m.sender_initials, m.sender_name, 'w-5 h-5 text-[9px]', null, m.sender_id, m.sender_avatar_state)}<p class="text-label-md text-light-primary">${escapeHtml(m.sender_name)}</p></div>`;
       }
       if (m.reply_to) {
         html += `<div class="px-gutter-md py-gutter-sm mb-gutter-sm rounded ${m.is_mine ? 'bg-black/15 border-l-4 border-white/70' : 'bg-light-surface-container-low border-l-4 border-light-primary'}"><p class="text-label-md">${escapeHtml(m.reply_to.sender_name)}</p><p class="text-body-sm truncate">${escapeHtml(m.reply_to.body)}</p></div>`;
@@ -1397,6 +1464,9 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm')}
       pusher.subscribe('presence-flowera.online');
 
       const userChannel = pusher.subscribe('private-user.{{ $user->id }}');
+      userChannel.bind('avatar.state', (data) => {
+        window.floweraApplyAvatarState?.(data);
+      });
       userChannel.bind('message.sent', (data) => {
         const cid = data.conversation_id;
         // Single broadcast channel: also render into the open room.

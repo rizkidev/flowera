@@ -34,7 +34,7 @@
         @php $mine = $rm->sender_id === $user->id; @endphp
         <div class="max-w-lg rounded-lg px-gutter-lg py-gutter-md shadow-sm {{ $mine ? 'self-end bg-light-primary-container text-light-on-primary rounded-tr-sm' : 'self-start bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface rounded-tl-sm border border-light-outline-variant/40' }}">
           @if(!$mine)
-<div class="flex items-center gap-1.5 mb-1">@include('partials.avatar', ['url' => $rm->sender->avatar_url, 'initials' => $rm->sender->initials, 'alt' => $rm->sender->name, 'class' => 'w-5 h-5 text-[9px]'])<p class="text-label-md text-light-primary">{{ $rm->sender->name }}</p></div>
+<div class="flex items-center gap-1.5 mb-1">@include('partials.avatar', ['url' => $rm->sender->avatar_url, 'user_id' => $rm->sender->id, 'state' => $rm->sender->avatar_state, 'initials' => $rm->sender->initials, 'alt' => $rm->sender->name, 'class' => 'w-5 h-5 text-[9px]'])<p class="text-label-md text-light-primary">{{ $rm->sender->name }}</p></div>
           @endif
           <p class="text-body-md">{{ $rm->body ?? $rm->attachment_name }}</p>
           <div class="flex justify-end mt-1 text-body-sm opacity-80">{{ $rm->created_at->format('H.i') }}</div>
@@ -134,7 +134,7 @@
         @foreach($conversation->participants as $member)
           <div class="flex items-center justify-between py-1">
             <a href="{{ route('contacts.show', $member) }}" class="flex items-center gap-gutter-md hover:opacity-80">
-@include('partials.avatar', ['url' => $member->avatar_url, 'initials' => $member->initials, 'alt' => $member->name, 'class' => 'w-9 h-9 text-label-md'])
+@include('partials.avatar', ['url' => $member->avatar_url, 'user_id' => $member->id, 'state' => $member->avatar_state, 'initials' => $member->initials, 'alt' => $member->name, 'class' => 'w-9 h-9 text-label-md'])
               <div>
                 <p class="text-body-md text-light-on-surface dark:text-dark-on-surface font-semibold">
                   {{ $member->id === $user->id ? 'Anda (' . $member->name . ')' : $member->name }}

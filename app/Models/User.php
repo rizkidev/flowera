@@ -15,6 +15,17 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
 
+    /** Animated-avatar states, mirroring Muse's avatar variants. */
+    public const AVATAR_STATES = ['idle', 'working', 'building', 'waking', 'milestone'];
+
+    public const AVATAR_STATE_LABELS = [
+        'idle' => 'Diam',
+        'working' => 'Bekerja',
+        'building' => 'Membuat sesuatu',
+        'waking' => 'Bangun',
+        'milestone' => 'Merayakan pencapaian',
+    ];
+
     protected $fillable = [
         'name',
         'email',
@@ -23,6 +34,8 @@ class User extends Authenticatable
         'job_title',
         'bio',
         'avatar_path',
+        'avatar_animations',
+        'avatar_state',
         'role',
         'status',
         'is_online',
@@ -41,14 +54,60 @@ class User extends Authenticatable
             'password' => 'hashed',
             'is_online' => 'boolean',
             'last_seen_at' => 'datetime',
+            'avatar_animations' => 'array',
         ];
     }
 
+    /** Current animated-avatar state; unknown/missing values read as idle. */
+    public function getAvatarStateAttribute(): string
+    {
+        $state = $this->attributes['avatar_state'] ?? null;
+
+        return in_array($state, self::AVATAR_STATES, true) ? $state : 'idle';
+    }
+
+    public function getAvatarStateLabelAttribute(): string
+    {
+        return self::AVATAR_STATE_LABELS[$this->avatar_state] ?? 'Diam';
+    }
+
+    /** Stored animation path for one state, or null when not uploaded. */
+    public function avatarAnimationPath(string $state): ?string
+    {
+        $animations = is_array($this->avatar_animations) ? $this->avatar_animations : [];
+        $path = $animations[$state] ?? null;
+
+        return is_string($path) && $path !== '' ? $path : null;
+    }
+
+    /** Public URL of one state's animation, or null when not uploaded. */
+    public function avatarAnimationUrl(string $state): ?string
+    {
+        $path = $this->avatarAnimationPath($state);
+
+        return $path ? url('/media/' . ltrim($path, '/')) : null;
+    }
+
+    /** Map of every state to its animation URL (null when missing). */
+    public function getAvatarAnimationUrlsAttribute(): array
+    {
+        $urls = [];
+        foreach (self::AVATAR_STATES as $state) {
+            $urls[$state] = $this->avatarAnimationUrl($state);
+        }
+
+        return $urls;
+    }
+
     /** Avatar served through the authenticated /media route; the
-     *  original file is used as-is so animated WebP/GIF keep moving. */
+     *  original file is used as-is so animated WebP/GIF keep moving.
+     *  Returns the animation for the current avatar_state when one
+     *  is uploaded, else the idle animation, else avatar_path. */
     public function getAvatarUrlAttribute(): ?string
     {
-        return $this->avatar_path ? url('/media/' . ltrim($this->avatar_path, '/')) : null;
+        return $this->avatarAnimationUrl($this->avatar_state)
+            ?? $this->avatarAnimationUrl('idle')
+            ?? ($this->avatar_path ? url('/media/' . ltrim($this->avatar_path, '/')) : null);
     }
 
     public function getInitialsAttribute(): string

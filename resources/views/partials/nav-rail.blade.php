@@ -55,8 +55,8 @@
       <a href="{{ route('settings.index', 'profil') }}" aria-label="Profil {{ $navUser->name }}" title="{{ $navUser->name }}"
          class="w-9 h-9 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center font-body text-label-md overflow-hidden relative">
         {{ $navUser->initials }}
-        @if($navUser->avatar_path)
-          <img src="{{ $navUser->avatar_url }}" alt="{{ $navUser->name }}" class="absolute inset-0 w-full h-full object-cover" onerror="this.remove()">
+        @if($navUser->avatar_url)
+          <img data-user-avatar-id="{{ $navUser->id }}" data-avatar-state="{{ $navUser->avatar_state }}" src="{{ $navUser->avatar_url }}" alt="{{ $navUser->name }}" class="absolute inset-0 w-full h-full object-cover" onerror="this.remove()">
         @endif
       </a>
     @endif

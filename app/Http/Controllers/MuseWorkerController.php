@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\AvatarStateChanged;
 use App\Events\MessageSent;
 use App\Models\ActivityLog;
 use App\Models\Conversation;
@@ -702,6 +703,49 @@ class MuseWorkerController extends Controller
             'ok' => true,
             'id' => $message->id,
         ], 201);
+    }
+
+    /**
+     * Set this worker's animated-avatar state (idle/working/building/
+     * waking/milestone), like Muse's avatar variants. Broadcasts so
+     * open Flowera pages swap the avatar animation without reload.
+     */
+    public function updateAvatarState(Request $request): JsonResponse
+    {
+        $worker = $this->authenticateWorker($request);
+        if (! $worker) {
+            return response()->json(['ok' => false, 'message' => 'Token pekerja tidak valid.'], 401);
+        }
+
+        $data = $request->validate([
+            'state' => ['required', 'string', 'in:' . implode(',', User::AVATAR_STATES)],
+        ]);
+
+        $user = User::find($worker->flowera_user_id);
+        if (! $user) {
+            return response()->json(['ok' => false, 'message' => 'Pengguna pekerja tidak ditemukan.'], 404);
+        }
+
+        $user->update(['avatar_state' => $data['state']]);
+        $worker->update(['last_seen_at' => now()]);
+
+        try {
+            broadcast(new AvatarStateChanged($user->fresh()));
+        } catch (\Throwable $e) {
+            // State is saved; realtime is best-effort on shared hosting.
+            report($e);
+        }
+
+        ActivityLog::record($user, "mengubah state animasi avatar menjadi {$data['state']} lewat API pekerja");
+
+        return response()->json([
+            'ok' => true,
+            'user_id' => $user->id,
+            'avatar_state' => $user->avatar_state,
+            'avatar_state_label' => $user->avatar_state_label,
+            'avatar_url' => $user->avatar_url,
+            'avatar_animations' => $user->avatar_animation_urls,
+        ]);
     }
 
     /**

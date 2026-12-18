@@ -44,6 +44,9 @@ class BootstrapController extends Controller
                 'name' => $conv->displayNameFor($user->id),
                 'initials' => $conv->displayInitialsFor($user->id),
                 'avatar_url' => $conv->displayAvatarUrlFor($user->id),
+                'avatar_user_id' => $conv->displayAvatarUserIdFor($user->id),
+                'avatar_state' => $conv->displayAvatarStateFor($user->id),
+                'avatar_animations' => $conv->displayAvatarAnimationsFor($user->id),
                 'is_group' => $conv->isGroup(),
                 'last_time' => $lastTime,
                 'preview' => $preview,
@@ -69,6 +72,8 @@ class BootstrapController extends Controller
                     'sender_name' => $m->sender?->name,
                     'sender_initials' => $m->sender?->initials,
                     'sender_avatar_url' => $m->sender?->avatar_url,
+                    'sender_avatar_state' => $m->sender?->avatar_state,
+                    'sender_avatar_animations' => $m->sender?->avatar_animation_urls,
                     'is_mine' => $m->sender_id === $user->id,
                     'body' => $m->body,
                     'attachment_url' => $m->attachment_path ? url('/media/' . $m->attachment_path) : null,
@@ -96,12 +101,14 @@ class BootstrapController extends Controller
             ->where('status', 'aktif')
             ->orderBy('name')
             ->take(200)
-            ->get(['id', 'name', 'division', 'job_title', 'is_online', 'avatar_path'])
+            ->get()
             ->map(fn (User $c) => [
                 'id' => $c->id,
                 'name' => $c->name,
                 'initials' => $c->initials,
                 'avatar_url' => $c->avatar_url,
+                'avatar_state' => $c->avatar_state,
+                'avatar_animations' => $c->avatar_animation_urls,
                 'division' => $c->division,
                 'job_title' => $c->job_title,
                 'is_online' => (bool) $c->is_online,
@@ -127,6 +134,8 @@ class BootstrapController extends Controller
                 'is_admin' => $user->isAdmin(),
                 'initials' => $user->initials,
                 'avatar_url' => $user->avatar_url,
+                'avatar_state' => $user->avatar_state,
+                'avatar_animations' => $user->avatar_animation_urls,
             ],
             'settings' => $basicSettings,
             'contacts' => $contacts,

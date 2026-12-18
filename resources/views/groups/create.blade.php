@@ -26,7 +26,7 @@
       @foreach($users as $member)
         <label class="px-gutter-lg py-gutter-md flex items-center justify-between hover:bg-light-surface-container-low/60 cursor-pointer">
           <div class="flex items-center gap-gutter-md">
-@include('partials.avatar', ['url' => $member->avatar_url, 'initials' => $member->initials, 'alt' => $member->name, 'class' => 'w-10 h-10 text-label-lg'])
+@include('partials.avatar', ['url' => $member->avatar_url, 'user_id' => $member->id, 'state' => $member->avatar_state, 'initials' => $member->initials, 'alt' => $member->name, 'class' => 'w-10 h-10 text-label-lg'])
             <div>
               <p class="text-body-md text-light-on-surface dark:text-dark-on-surface font-semibold">{{ $member->name }}</p>
               <p class="text-body-sm text-light-on-surface-variant">{{ $member->division }} {{ $member->job_title ? '• ' . $member->job_title : '' }}</p>

@@ -98,6 +98,23 @@ class Conversation extends Model
         return $this->otherParticipant($currentUserId)?->avatar_url;
     }
 
+    /** Whose avatar a private chat shows (null for groups), so the
+     *  frontend can tag it for realtime avatar-state swaps. */
+    public function displayAvatarUserIdFor(int $currentUserId): ?int
+    {
+        return $this->isGroup() ? null : $this->otherParticipant($currentUserId)?->id;
+    }
+
+    public function displayAvatarStateFor(int $currentUserId): ?string
+    {
+        return $this->isGroup() ? null : $this->otherParticipant($currentUserId)?->avatar_state;
+    }
+
+    public function displayAvatarAnimationsFor(int $currentUserId): ?array
+    {
+        return $this->isGroup() ? null : $this->otherParticipant($currentUserId)?->avatar_animation_urls;
+    }
+
     public function displayInitialsFor(int $currentUserId): string
     {
         if ($this->isGroup()) {

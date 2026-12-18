@@ -108,7 +108,7 @@
                 <tr class="hover:bg-light-surface-container-low/50">
                   <td class="px-gutter-lg py-gutter-md">
                     <div class="flex items-center gap-gutter-md">
-                      @include('partials.avatar', ['url' => $u->avatar_url, 'initials' => $u->initials, 'alt' => $u->name, 'class' => 'w-9 h-9 text-label-md'])
+                      @include('partials.avatar', ['url' => $u->avatar_url, 'user_id' => $u->id, 'state' => $u->avatar_state, 'initials' => $u->initials, 'alt' => $u->name, 'class' => 'w-9 h-9 text-label-md'])
                       <div>
                         <p class="text-body-md font-semibold">{{ $u->name }}</p>
                         <p class="text-body-sm text-light-on-surface-variant">{{ $u->email }} • {{ $u->division }}</p>

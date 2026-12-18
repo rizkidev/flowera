@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\AvatarStateChanged;
 use App\Events\MessageSent;
 use App\Models\ActivityLog;
 use App\Models\Conversation;
@@ -17,6 +18,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -186,6 +188,79 @@ class WorkerAdminController extends Controller
     public function activateUser(Request $request, User $target): JsonResponse
     {
         return $this->setUserSuspended($request, $target, false);
+    }
+
+    /**
+     * Upload animated-avatar files per state (idle/working/building/
+     * waking/milestone), multipart fields named by state, WebP/GIF
+     * max 2 MB each. Syncs avatar_path when the uploaded state is the
+     * active one or idle, then broadcasts so open pages swap live.
+     */
+    public function uploadUserAvatarAnimations(Request $request, User $target): JsonResponse
+    {
+        [, $user, $error] = $this->guard($request);
+        if ($error) {
+            return $error;
+        }
+
+        $rules = [];
+        foreach (User::AVATAR_STATES as $state) {
+            $rules[$state] = ['nullable', 'file', 'image', 'mimes:webp,gif', 'max:2048'];
+        }
+        $request->validate($rules);
+
+        $uploaded = [];
+        foreach (User::AVATAR_STATES as $state) {
+            if ($request->hasFile($state)) {
+                $uploaded[$state] = $request->file($state);
+            }
+        }
+        if ($uploaded === []) {
+            return $this->fail('Tidak ada file animasi avatar yang diunggah. Kirim field idle/working/building/waking/milestone.', 422);
+        }
+
+        $animations = is_array($target->avatar_animations) ? $target->avatar_animations : [];
+        $oldPaths = [];
+        foreach ($uploaded as $state => $file) {
+            if (! empty($animations[$state]) && is_string($animations[$state])) {
+                $oldPaths[] = $animations[$state];
+            }
+            $ext = strtolower($file->getClientOriginalExtension() ?: $file->guessExtension() ?: 'webp');
+            $name = $state . '-' . Str::random(16) . '.' . $ext;
+            $animations[$state] = $file->storeAs("avatars/animations/{$target->id}", $name, 'public');
+        }
+
+        $updates = ['avatar_animations' => $animations];
+        $activeState = $target->avatar_state;
+        if (isset($animations[$activeState]) && isset($uploaded[$activeState])) {
+            $updates['avatar_path'] = $animations[$activeState];
+        } elseif (isset($uploaded['idle'])) {
+            $updates['avatar_path'] = $animations['idle'];
+        }
+        $target->update($updates);
+        $target->refresh();
+
+        foreach ($oldPaths as $oldPath) {
+            if ($oldPath !== $target->avatar_path
+                && ! in_array($oldPath, $animations, true)
+                && str_starts_with($oldPath, 'avatars/')) {
+                Storage::disk('public')->delete($oldPath);
+            }
+        }
+
+        try {
+            broadcast(new AvatarStateChanged($target));
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
+        $this->log($user, "mengunggah animasi avatar {$target->name} lewat API admin", 'State: ' . implode(', ', array_keys($uploaded)));
+
+        return $this->json([
+            'ok' => true,
+            'user' => $this->userPayload($target, true),
+            'uploaded_states' => array_keys($uploaded),
+        ]);
     }
 
     private function setUserSuspended(Request $request, User $target, bool $suspend): JsonResponse
@@ -1219,6 +1294,9 @@ class WorkerAdminController extends Controller
             'is_online' => (bool) $u->is_online,
             'last_seen_at' => $u->last_seen_at?->toIso8601String(),
             'avatar_url' => $u->avatar_url,
+            'avatar_state' => $u->avatar_state,
+            'avatar_state_label' => $u->avatar_state_label,
+            'avatar_animations' => $u->avatar_animation_urls,
             'initials' => $u->initials,
         ];
 
