@@ -470,12 +470,12 @@
 
           <div id="emoji-popover" hidden class="absolute bottom-24 lg:bottom-20 left-4 bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant rounded-xl shadow-lg p-2 grid grid-cols-6 gap-1 z-30">
             @foreach(['👍','👏','🎉','😊','😂','❤️','🔥','✅','🚀','📌','💡','🙏'] as $em)
-              <button type="button" onclick="insertEmoji('{{ $em }}')" class="w-9 h-9 rounded-lg hover:bg-light-surface-container text-lg cursor-pointer">{{ $em }}</button>
+              <button type="button" onpointerdown="event.preventDefault()" onclick="insertEmoji('{{ $em }}')" class="w-9 h-9 rounded-lg hover:bg-light-surface-container text-lg cursor-pointer">{{ $em }}</button>
             @endforeach
           </div>
 
           <div class="flex-1 bg-light-surface-container-lowest dark:bg-dark-surface-container rounded-full border border-light-outline-variant/60 dark:border-dark-outline-variant/60 px-gutter-md py-1.5 flex items-center gap-gutter-sm shadow-sm min-w-0">
-            <button type="button" onclick="document.getElementById('emoji-popover').toggleAttribute('hidden')" aria-label="Emoji"
+            <button type="button" onpointerdown="event.preventDefault()" onclick="document.getElementById('emoji-popover').toggleAttribute('hidden')" aria-label="Emoji"
                     class="w-8 h-8 rounded-full text-light-on-surface-variant hover:text-light-on-surface flex items-center justify-center cursor-pointer shrink-0">
               <span class="material-symbols-outlined text-[21px]">sentiment_satisfied</span>
             </button>
@@ -604,10 +604,11 @@
     }
     const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
     chatRoomMain.style.height = vh + 'px';
-    window.scrollTo(0, 0);
+    // Never force-scroll here: visualViewport fires while the mobile
+    // keyboard opens/closes, and scrollTo(0,0) mid-typing made the
+    // page jump and could drop focus (keyboard closing by itself).
   }
   window.visualViewport?.addEventListener('resize', syncMobileViewport);
-  window.visualViewport?.addEventListener('scroll', syncMobileViewport);
   document.getElementById('message-input')?.addEventListener('blur', () => {
     setTimeout(syncMobileViewport, 120);
   });
@@ -702,6 +703,7 @@
     const input = document.getElementById('message-input');
     if (input) {
       input.value += em;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
       input.focus();
     }
     document.getElementById('emoji-popover')?.setAttribute('hidden', '');
@@ -1048,6 +1050,48 @@
     let currentGroupMembers = @json($initialGroupMembers);
     let lastMsgId = {{ $messages->last()?->id ?? 0 }};
 
+    // --- Composer draft per conversation ---
+    // Typing must never be lost: not by a realtime/poll update, not
+    // by an SPA re-render replacing the page, not by switching chats
+    // or reloading. Drafts live on this device only, keyed by
+    // user + conversation, and are cleared only after a send
+    // actually succeeds.
+    const draftKeyPrefix = 'flowera_draft_v1_{{ $user->id }}_';
+    window.__floweraDraftKeyPrefix = draftKeyPrefix;
+    const draftKey = (convId) => draftKeyPrefix + convId;
+    function saveDraft(convId = currentConvId) {
+      if (!msgInput || !convId) return;
+      try {
+        if (msgInput.value) localStorage.setItem(draftKey(convId), msgInput.value);
+        else localStorage.removeItem(draftKey(convId));
+      } catch (e) {}
+    }
+    function readDraft(convId) {
+      try { return localStorage.getItem(draftKey(convId)) || ''; } catch (e) { return ''; }
+    }
+    function clearDraft(convId) {
+      try { localStorage.removeItem(draftKey(convId)); } catch (e) {}
+    }
+    function resizeComposer() {
+      if (!msgInput) return;
+      msgInput.style.height = 'auto';
+      msgInput.style.height = Math.min(msgInput.scrollHeight, 112) + 'px';
+    }
+    function restoreDraft(convId = currentConvId) {
+      if (!msgInput) return;
+      const draft = readDraft(convId);
+      if (msgInput.value !== draft) msgInput.value = draft;
+      resizeComposer();
+    }
+    window.__floweraSaveDraft = saveDraft;
+    msgInput?.addEventListener('input', () => saveDraft());
+    window.addEventListener('pagehide', () => saveDraft());
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') saveDraft();
+    });
+    // Restore any draft left from before a reload / SPA re-render.
+    restoreDraft();
+
     const mentionPopover = document.getElementById('mention-popover');
     msgInput?.addEventListener('input', () => {
       if (!currentIsGroup || !mentionPopover) {
@@ -1070,7 +1114,7 @@
         return;
       }
       mentionPopover.innerHTML = filtered.map(m => `
-        <button type="button" onclick="insertMention('${m.name.replace(/'/g, "\\'")}', ${m.id ?? 'null'})" class="w-full px-3 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high flex items-center gap-2.5 text-left cursor-pointer">
+        <button type="button" onpointerdown="event.preventDefault()" onclick="insertMention('${m.name.replace(/'/g, "\\'")}', ${m.id ?? 'null'})" class="w-full px-3 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high flex items-center gap-2.5 text-left cursor-pointer">
 ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.id, m.avatar_state)}
           <span class="min-w-0 flex-1">
             <span class="block text-body-sm font-semibold truncate">${m.name}</span>
@@ -1091,6 +1135,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       if (name === 'all') selectedMentionAll = true;
       else if (userId) selectedMentions.set(Number(userId), name);
       mentionPopover?.setAttribute('hidden', '');
+      msgInput.dispatchEvent(new Event('input', { bubbles: true }));
       msgInput.focus();
     };
     function currentMentionSelection(body) {
@@ -1196,6 +1241,9 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
     });
 
     function applyConversationData(data, url, pushHistory) {
+      // Keep the draft of the conversation we are leaving, then show
+      // the draft (if any) of the conversation we are entering.
+      if (Number(data.id) !== Number(currentConvId)) saveDraft(currentConvId);
       currentConvId = data.id;
       window.__floweraCurrentConvId = currentConvId;
       currentIsGroup = !!data.is_group;
@@ -1246,6 +1294,11 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       lastMsgId = Math.max(lastMsgId, renderedMaxMessageId());
       scrollFeedToBottom();
       clearReply();
+      clearMentionSelection();
+      const attInput = document.getElementById('attachment-input');
+      if (attInput) attInput.value = '';
+      document.getElementById('attachment-badge')?.setAttribute('hidden', '');
+      restoreDraft(currentConvId);
       roomDropdown?.setAttribute('hidden', '');
 
       if (pushHistory) {
@@ -1329,10 +1382,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
     });
 
     if (msgInput) {
-      msgInput.addEventListener('input', () => {
-        msgInput.style.height = 'auto';
-        msgInput.style.height = Math.min(msgInput.scrollHeight, 112) + 'px';
-      });
+      msgInput.addEventListener('input', resizeComposer);
       msgInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
           const isMobile = window.innerWidth < 1024;
@@ -1392,6 +1442,8 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       if (!bodyVal && !hasFile) return;
 
       isSendingMessage = true;
+      const sendingConvId = currentConvId;
+      const sendingBody = msgInput?.value || '';
       // Capture the file BEFORE msgForm.reset() clears the input,
       // otherwise attachedFile is always null and chunked upload
       // never runs for large files.
@@ -1431,6 +1483,10 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       msgForm.reset();
       clearMentionSelection();
       if (msgInput) msgInput.style.height = 'auto';
+      // Keep the mobile keyboard open after sending (WhatsApp-style):
+      // refocus synchronously inside the submit gesture. The draft
+      // stays stored until the send is confirmed below.
+      msgInput?.focus();
       clearReply();
       document.getElementById('attachment-badge')?.setAttribute('hidden', '');
 
@@ -1511,12 +1567,19 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
           if (!compRes.ok) throw new Error(compData.error || 'Gagal menggabungkan file');
           try { localStorage.removeItem(resumeKey); } catch (e) {}
           tempEl.remove();
+          clearDraft(sendingConvId);
           if (compData.message) {
             if (appendMessage(compData.message)) lastMsgId = Math.max(lastMsgId, compData.message.id);
           }
         } catch (err) {
           if (!aborted && statusEl) {
             statusEl.textContent = 'Gagal: ' + (err.message || 'Upload error');
+          }
+          // Caption draft survives a failed/cancelled upload.
+          if (sendingConvId === currentConvId && msgInput && !msgInput.value && sendingBody) {
+            msgInput.value = sendingBody;
+            saveDraft(sendingConvId);
+            resizeComposer();
           }
         } finally {
           isSendingMessage = false;
@@ -1534,6 +1597,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
           if (!res.ok) throw new Error('Send failed');
           const data = await res.json();
           if (data.message) {
+            clearDraft(sendingConvId);
             tempEl.remove();
             if (appendMessage(data.message)) lastMsgId = Math.max(lastMsgId, data.message.id);
             const item = document.querySelector(`.chat-list-item[data-conv-id="${currentConvId}"]`);
@@ -1551,6 +1615,13 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
             }
           }
         } catch (err) {
+          // Draft is only cleared on success; on failure the text is
+          // still stored and put back if the composer is empty.
+          if (sendingConvId === currentConvId && msgInput && !msgInput.value && sendingBody) {
+            msgInput.value = sendingBody;
+            saveDraft(sendingConvId);
+            resizeComposer();
+          }
           const statusEl = tempEl.querySelector('[data-msg-status]');
           if (statusEl) {
             statusEl.innerHTML = `<span class="text-light-error-container text-label-sm flex items-center gap-1 cursor-pointer underline" title="Gagal mengirim">Gagal • Kirim ulang</span>`;

@@ -470,12 +470,64 @@
         return `<div class="min-h-screen bg-light-surface dark:bg-dark-surface"><header class="px-gutter-lg py-gutter-xl"><h1 class="font-headline text-headline-lg">${escHtml(title)}</h1><p class="text-body-sm text-light-on-surface-variant">Memuat versi terbaru…</p></header><div>${rows}</div></div>`;
       }
 
+      // A page swap must never eat a half-typed message: capture the
+      // composer (value, cursor, focus, conversation) before the
+      // root is replaced and restore it into the new page. This was
+      // the "keyboard suddenly closes, text gone" bug: the SPA
+      // stale-while-revalidate re-render replaced #spa-root,
+      // destroying the focused textarea mid-typing.
+      function captureComposerState() {
+        const input = document.getElementById('message-input');
+        if (!input) return null;
+        const state = {
+          value: input.value,
+          selectionStart: input.selectionStart,
+          selectionEnd: input.selectionEnd,
+          focused: document.activeElement === input,
+          convId: Number(window.__floweraCurrentConvId || 0),
+        };
+        // Persist as the per-conversation draft too, so even a full
+        // reload right after the swap keeps the text.
+        if (state.convId && window.__floweraDraftKeyPrefix) {
+          try {
+            const key = window.__floweraDraftKeyPrefix + state.convId;
+            if (state.value) localStorage.setItem(key, state.value);
+            else localStorage.removeItem(key);
+          } catch (e) {}
+        }
+        return state;
+      }
+      function restoreComposerState(state) {
+        if (!state) return;
+        const input = document.getElementById('message-input');
+        if (!input) return;
+        const convId = Number(window.__floweraCurrentConvId || 0);
+        if (state.convId && convId && state.convId !== convId) return;
+        if (state.value && input.value !== state.value) {
+          input.value = state.value;
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        if (state.focused) {
+          input.focus({ preventScroll: true });
+          try {
+            input.setSelectionRange(
+              state.selectionStart ?? input.value.length,
+              state.selectionEnd ?? input.value.length);
+          } catch (e) {}
+        }
+      }
+      const composerIsTyping = () => {
+        const input = document.getElementById('message-input');
+        return !!input && document.activeElement === input;
+      };
+
       function showBootstrapSummary(url) {
         const parsed = new URL(url, window.location.origin);
         const html = bootstrapSummaryHtml(parsed.pathname + (parsed.search || ''));
         if (!html) return false;
         const curRoot = document.getElementById('spa-root');
         if (!curRoot) return false;
+        captureComposerState();
         curRoot.innerHTML = html;
         window.scrollTo(0, 0);
         return true;
@@ -576,6 +628,7 @@
 
         document.title = doc.title;
         document.documentElement.className = doc.documentElement.className;
+        const composerState = captureComposerState();
         curRoot.innerHTML = nextRoot.innerHTML;
         if (pushState) history.pushState({ spaUrl: finalUrl }, '', finalUrl);
 
@@ -588,7 +641,11 @@
           s.remove();
         });
 
-        window.scrollTo(0, 0);
+        if (composerState?.focused) {
+          restoreComposerState(composerState);
+        } else {
+          window.scrollTo(0, 0);
+        }
         return true;
       }
 
@@ -600,7 +657,8 @@
             renderHtml(cached.html, cached.finalUrl, pushState);
             if ((Date.now() - cached.ts) >= ttlFor(url)) {
               fetchHtml(url).then((fresh) => {
-                if (fresh && mySeq === navSeq && window.location.href === url) {
+                if (fresh && mySeq === navSeq && window.location.href === url
+                    && !composerIsTyping()) {
                   renderHtml(fresh.html, fresh.finalUrl, false);
                 }
               }).catch(() => {});
@@ -651,6 +709,10 @@
           // One-time recruitment API key must not survive logout.
           Object.keys(sessionStorage).forEach((k) => {
             if (k.startsWith('flowera_recruitment_once_')) sessionStorage.removeItem(k);
+          });
+          // Composer drafts must not leak to the next user either.
+          Object.keys(localStorage).forEach((k) => {
+            if (k.startsWith('flowera_draft_v1_')) localStorage.removeItem(k);
           });
           spaCache.clear();
         }
