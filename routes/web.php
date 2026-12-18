@@ -112,14 +112,16 @@ Route::post('/api/worker/conversations/{conversation}/attachments', [ChunkedUplo
 
 // Chunked Resumable Uploads (supports both session auth and Bearer worker token)
 Route::post('/uploads/chunked/{conversation}/init', [ChunkedUploadController::class, 'init'])
-    ->withoutMiddleware([PreventRequestForgery::class])
+    ->middleware('csrf.unless.bearer')
     ->name('uploads.chunked.init');
 Route::post('/uploads/chunked/{uploadId}/chunk', [ChunkedUploadController::class, 'uploadChunk'])
-    ->withoutMiddleware([PreventRequestForgery::class])
+    ->middleware('csrf.unless.bearer')
     ->name('uploads.chunked.chunk');
 Route::post('/uploads/chunked/{uploadId}/complete', [ChunkedUploadController::class, 'complete'])
-    ->withoutMiddleware([PreventRequestForgery::class])
+    ->middleware('csrf.unless.bearer')
     ->name('uploads.chunked.complete');
+Route::get('/uploads/chunked/{uploadId}/status', [ChunkedUploadController::class, 'status'])
+    ->name('uploads.chunked.status');
 
 Route::middleware(['auth', 'active'])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');

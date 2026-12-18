@@ -6,8 +6,10 @@ use Illuminate\Database\Eloquent\Model;
 
 class MusePairingCode extends Model
 {
+    protected $hidden = ['code_hash'];
+
     protected $fillable = [
-        'code',
+        'code_hash',
         'name',
         'role',
         'account_label',

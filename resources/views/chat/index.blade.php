@@ -1118,6 +1118,11 @@
       if (!bodyVal && !hasFile) return;
 
       isSendingMessage = true;
+      // Capture the file BEFORE msgForm.reset() clears the input,
+      // otherwise attachedFile is always null and chunked upload
+      // never runs for large files.
+      const fileInput = document.getElementById('attachment-input');
+      const attachedFile = fileInput?.files?.[0] || null;
       const formData = new FormData(msgForm);
       const tempId = 'temp-' + Date.now();
       const tempMsg = {
@@ -1139,9 +1144,7 @@
       clearReply();
       document.getElementById('attachment-badge')?.setAttribute('hidden', '');
 
-      const fileInput = document.getElementById('attachment-input');
-      const attachedFile = fileInput?.files?.[0] || null;
-      const CHUNK_THRESHOLD = 2 * 1024 * 1024; // 2 MB
+      const CHUNK_THRESHOLD = 10 * 1024 * 1024; // >10 MB: chunked upload
 
       if (attachedFile && attachedFile.size > CHUNK_THRESHOLD) {
         let aborted = false;
@@ -1161,6 +1164,9 @@
         try {
           const chunkSize = 2 * 1024 * 1024;
           const totalChunks = Math.ceil(attachedFile.size / chunkSize);
+          const resumeKey = `flowera_upload_${currentConvId}_${attachedFile.name}_${attachedFile.size}_${attachedFile.lastModified}`;
+          let savedUploadId = null;
+          try { savedUploadId = localStorage.getItem(resumeKey); } catch (e) {}
           const initRes = await fetch(`/uploads/chunked/${currentConvId}/init`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
@@ -1170,14 +1176,23 @@
               total_size: attachedFile.size,
               total_chunks: totalChunks,
               caption: bodyVal || null,
+              upload_id: savedUploadId || null,
             }),
             signal: abortController.signal,
           });
           const initData = await initRes.json();
           if (!initRes.ok) throw new Error(initData.error || 'Gagal memulai upload');
+          try { localStorage.setItem(resumeKey, initData.upload_id); } catch (e) {}
+          const alreadyReceived = new Set(initData.received_chunks || []);
 
           for (let i = 0; i < totalChunks; i++) {
             if (aborted) return;
+            if (alreadyReceived.has(i)) {
+              const pct = Math.round(((i + 1) / totalChunks) * 100);
+              progressWrap.querySelector('[data-chunk-bar]').style.width = pct + '%';
+              progressWrap.querySelector('[data-chunk-pct]').textContent = pct + '%';
+              continue;
+            }
             const start = i * chunkSize;
             const blob = attachedFile.slice(start, Math.min(start + chunkSize, attachedFile.size));
             const fd = new FormData();
@@ -1202,6 +1217,7 @@
           });
           const compData = await compRes.json();
           if (!compRes.ok) throw new Error(compData.error || 'Gagal menggabungkan file');
+          try { localStorage.removeItem(resumeKey); } catch (e) {}
           tempEl.remove();
           if (compData.message) {
             appendMessage(compData.message);

@@ -6,7 +6,6 @@ use App\Events\MessageSent;
 use App\Models\ActivityLog;
 use App\Models\Conversation;
 use App\Models\Message;
-use App\Models\MusePairingCode;
 use App\Models\MuseWorker;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -16,7 +15,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
-use Illuminate\View\View;
 
 class MuseWorkerController extends Controller
 {
@@ -66,23 +64,37 @@ class MuseWorkerController extends Controller
         ], 201);
     }
 
-    public function index(Request $request): View
+    public function index(Request $request): \Illuminate\Http\Response
+    {
+        return $this->renderWorkers($request);
+    }
+
+    /**
+     * Render the admin page directly (never via flash session) so a raw
+     * API key exists only in this one no-store response.
+     */
+    private function renderWorkers(Request $request, array $extra = []): \Illuminate\Http\Response
     {
         $workers = MuseWorker::with(['user', 'conversations'])
             ->orderByRaw("FIELD(status, 'pending', 'approved', 'disabled', 'rejected')")
             ->orderBy('name')
             ->get();
 
-        return view('admin.muse-workers', [
+        return response()->view('admin.muse-workers', array_merge([
             'currentUser' => $request->user(),
             'settings' => $request->user()->getOrCreateSettings(),
             'workers' => $workers,
             'conversations' => Conversation::orderByDesc('last_message_at')->get(),
             'peerPairs' => $this->getPeerPairs($workers),
-        ]);
+            'status' => null,
+            'newWorkerToken' => null,
+            'newWorkerName' => null,
+            'pairingPrompt' => null,
+        ], $extra))->header('Cache-Control', 'no-store, private')
+            ->header('Pragma', 'no-cache');
     }
 
-    public function createPairing(Request $request): RedirectResponse
+    public function createPairing(Request $request): RedirectResponse|\Illuminate\Http\Response
     {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120'],
@@ -92,12 +104,22 @@ class MuseWorkerController extends Controller
             'language' => ['nullable', 'in:id,en'],
             'conversation_ids' => ['required', 'array', 'min:1'],
             'conversation_ids.*' => ['integer', 'exists:conversations,id'],
+            'confirm_rotate' => ['nullable', 'boolean'],
         ]);
+
+        $existingWorker = MuseWorker::whereRaw('LOWER(name) = ?', [mb_strtolower(trim($data['name']))])->first();
+        if ($existingWorker && $existingWorker->report_token_hash && ! $request->boolean('confirm_rotate')) {
+            return back()->withInput()->withErrors([
+                'name' => "Pekerja {$existingWorker->name} sudah ada dan punya API key aktif. "
+                    . 'Generate ulang akan merotasi API key dan pekerja lama langsung berhenti. '
+                    . 'Centang konfirmasi rotasi bila memang disengaja.',
+            ]);
+        }
 
         $rawToken = Str::random(48);
         $convIds = array_values(array_unique(array_map('intval', $data['conversation_ids'])));
 
-        $worker = MuseWorker::whereRaw('LOWER(name) = ?', [mb_strtolower(trim($data['name']))])->first();
+        $worker = $existingWorker;
         if (! $worker) {
             $newUser = User::create([
                 'name' => $data['name'],
@@ -203,93 +225,29 @@ class MuseWorkerController extends Controller
 
         ActivityLog::record($request->user(), "membuat API key & prompt Muse untuk {$worker->name}");
 
-        return back()->with([
+        return $this->renderWorkers($request, [
             'status' => "Pekerja {$worker->name} siap! Salin API key ke kartu aman Muse dan tempel prompt-nya.",
-            'new_worker_token' => $rawToken,
-            'new_worker_name' => $worker->name,
-            'pairing_prompt' => $prompt,
+            'newWorkerToken' => $rawToken,
+            'newWorkerName' => $worker->name,
+            'pairingPrompt' => $prompt,
         ]);
     }
 
     public function pair(Request $request): JsonResponse
     {
-        $rateKey = 'muse-pair:' . $request->ip();
-        if (RateLimiter::tooManyAttempts($rateKey, 5)) {
-            return response()->json([
-                'ok' => false,
-                'message' => 'Terlalu banyak percobaan kode salah. Coba lagi dalam 1 jam.',
-            ], 429);
-        }
-
-        $data = $request->validate([
-            'code' => ['required', 'string', 'max:32'],
-            'name' => ['nullable', 'string', 'max:120'],
-            'role' => ['nullable', 'string', 'max:120'],
-            'flowera_user_id' => ['nullable', 'integer', 'exists:users,id'],
-        ]);
-
-        $pairing = MusePairingCode::where('code', strtoupper(trim($data['code'])))->first();
-
-        if (! $pairing || $pairing->used_at !== null || $pairing->expires_at->isPast()) {
-            RateLimiter::hit($rateKey, 3600);
-            $reason = ! $pairing
-                ? 'Kode pairing tidak ditemukan.'
-                : ($pairing->used_at !== null ? 'Kode pairing sudah pernah digunakan.' : 'Kode pairing sudah kedaluwarsa (lebih dari 15 menit).');
-
-            return response()->json(['ok' => false, 'message' => $reason], 422);
-        }
-
-        RateLimiter::clear($rateKey);
-        $pairing->update(['used_at' => now()]);
-
-        $userId = $data['flowera_user_id'] ?? null;
-        if (! $userId) {
-            $newUser = User::create([
-                'name' => $data['name'] ?? $pairing->name,
-                'email' => 'muse.' . Str::lower(Str::random(8)) . '@flowera.id',
-                'password' => Hash::make(Str::random(32)),
-                'division' => $data['role'] ?? $pairing->role,
-                'job_title' => $data['role'] ?? $pairing->role,
-                'role' => 'staff',
-                'status' => 'aktif',
-                'email_verified_at' => now(),
-            ]);
-            $newUser->getOrCreateSettings();
-            $userId = $newUser->id;
-        }
-
-        $rawToken = Str::random(40);
-        $worker = MuseWorker::updateOrCreate(
-            ['flowera_user_id' => $userId],
-            [
-                'name' => $data['name'] ?? $pairing->name,
-                'role' => $data['role'] ?? $pairing->role,
-                'account_label' => $pairing->account_label,
-                'report_token_hash' => hash('sha256', $rawToken),
-                'status' => 'approved',
-                'last_seen_at' => now(),
-            ]
-        );
-
-        $worker->conversations()->syncWithoutDetaching($pairing->conversation_ids);
-        foreach ($pairing->conversation_ids as $cid) {
-            $conv = Conversation::find($cid);
-            if ($conv && ! $conv->participants()->where('users.id', $userId)->exists()) {
-                $conv->participants()->attach($userId, ['role' => 'member', 'joined_at' => now()]);
-            }
-        }
-        $this->ensurePeerConversations($worker);
-
+        // Pairing-code exchange is removed: it handed a raw worker token
+        // to the Muse account, which has no secure deposit for it.
+        // Workers are created via Generate Prompt; the admin enters the
+        // API key shown once into the Muse account's secure-storage card.
         return response()->json([
-            'ok' => true,
-            'worker_id' => $worker->id,
-            'flowera_user_id' => $userId,
-            'conversation_ids' => $pairing->conversation_ids,
-            'message' => 'Pekerja disetujui. Masukkan API key dari halaman Admin ke kartu penyimpanan aman.',
-        ], 201);
+            'ok' => false,
+            'message' => 'Jalur kode pairing dinonaktifkan. Minta admin klik Generate Prompt di halaman Pekerja Muse, '
+                . 'tempel prompt-nya, lalu admin memasukkan API key yang tampil sekali ke kartu penyimpanan aman akun Muse. '
+                . 'Jangan meminta API key/token lewat chat.',
+        ], 410);
     }
 
-    public function approve(Request $request, MuseWorker $worker): RedirectResponse
+    public function approve(Request $request, MuseWorker $worker): \Illuminate\Http\Response
     {
         $rawToken = Str::random(40);
 
@@ -301,10 +259,10 @@ class MuseWorkerController extends Controller
 
         ActivityLog::record($request->user(), "menyetujui pekerja Muse {$worker->name}");
 
-        return back()->with([
+        return $this->renderWorkers($request, [
             'status' => "Pekerja {$worker->name} disetujui.",
-            'new_worker_token' => $rawToken,
-            'new_worker_name' => $worker->name,
+            'newWorkerToken' => $rawToken,
+            'newWorkerName' => $worker->name,
         ]);
     }
 
@@ -328,26 +286,32 @@ class MuseWorkerController extends Controller
         return back()->with('status', "Pekerja {$worker->name} dinonaktifkan.");
     }
 
-    public function enable(Request $request, MuseWorker $worker): RedirectResponse
+    public function enable(Request $request, MuseWorker $worker): RedirectResponse|\Illuminate\Http\Response
     {
-        $flash = ['status' => "Pekerja {$worker->name} diaktifkan kembali."];
         $updates = ['status' => 'approved'];
+        $rawToken = null;
 
         if (empty($worker->report_token_hash)) {
             $rawToken = Str::random(40);
             $updates['report_token_hash'] = hash('sha256', $rawToken);
-            $flash['new_worker_token'] = $rawToken;
-            $flash['new_worker_name'] = $worker->name;
         }
 
         $worker->update($updates);
         $this->ensurePeerConversations($worker);
         ActivityLog::record($request->user(), "mengaktifkan kembali pekerja Muse {$worker->name}");
 
-        return back()->with($flash);
+        if ($rawToken === null) {
+            return back()->with('status', "Pekerja {$worker->name} diaktifkan kembali.");
+        }
+
+        return $this->renderWorkers($request, [
+            'status' => "Pekerja {$worker->name} diaktifkan kembali.",
+            'newWorkerToken' => $rawToken,
+            'newWorkerName' => $worker->name,
+        ]);
     }
 
-    public function regenerateToken(Request $request, MuseWorker $worker): RedirectResponse
+    public function regenerateToken(Request $request, MuseWorker $worker): \Illuminate\Http\Response
     {
         $rawToken = Str::random(48);
         $worker->update(['report_token_hash' => hash('sha256', $rawToken)]);
@@ -358,11 +322,11 @@ class MuseWorkerController extends Controller
         $lang = $request->input('language', 'id');
         $prompt = $this->buildWorkerPrompt($worker, $baseUrl, $receiverUrl, 'Membantu operasional dan koordinasi tim di FlowEra.', $lang);
 
-        return back()->with([
+        return $this->renderWorkers($request, [
             'status' => "Token & prompt baru untuk {$worker->name} berhasil dibuat.",
-            'new_worker_token' => $rawToken,
-            'new_worker_name' => $worker->name,
-            'pairing_prompt' => $prompt,
+            'newWorkerToken' => $rawToken,
+            'newWorkerName' => $worker->name,
+            'pairingPrompt' => $prompt,
         ]);
     }
 
@@ -436,10 +400,13 @@ class MuseWorkerController extends Controller
 
         $worker->update(['last_seen_at' => now()]);
 
+        $limit = min(100, max(1, (int) $request->query('limit', 100)));
+        $offset = max(0, (int) $request->query('offset', 0));
         $conversations = $worker->conversations()
             ->whereHas('participants', fn ($q) => $q->where('users.id', $worker->flowera_user_id))
             ->with(['participants', 'latestMessage.sender'])
             ->orderByDesc('last_message_at')
+            ->offset($offset)->limit($limit + 1)
             ->get()
             ->map(function (Conversation $conv) use ($worker) {
                 $lastMsg = $conv->latestMessage;
@@ -459,8 +426,12 @@ class MuseWorkerController extends Controller
                 ];
             });
 
+        $hasMore = $conversations->count() > $limit;
+
         return response()->json([
-            'conversations' => $conversations->values(),
+            'conversations' => $conversations->take($limit)->values(),
+            'has_more' => $hasMore,
+            'next_offset' => $hasMore ? $offset + $limit : null,
         ]);
     }
 
@@ -518,6 +489,7 @@ class MuseWorkerController extends Controller
             if (! $worker->allConversations()->where('conversations.id', $existing->id)->exists()) {
                 $worker->allConversations()->attach($existing->id, ['is_disabled' => false]);
             }
+            $this->autoRegisterParticipantWorkers($existing);
 
             return response()->json([
                 'conversation_id' => $existing->id,
@@ -541,6 +513,7 @@ class MuseWorkerController extends Controller
                 ]);
 
                 $worker->allConversations()->attach($conv->id, ['is_disabled' => false]);
+                $this->autoRegisterParticipantWorkers($conv);
 
                 DB::table('muse_worker_private_conversations')->insert([
                     'muse_worker_id' => $worker->id,
@@ -587,11 +560,13 @@ class MuseWorkerController extends Controller
 
         $worker->update(['last_seen_at' => now()]);
         $afterId = max(0, (int) $request->query('after_id', 0));
+        $limit = min(100, max(1, (int) $request->query('limit', 100)));
 
         $messages = $conversation->messages()
             ->where('id', '>', $afterId)
             ->with('sender:id,name')
             ->orderBy('id')
+            ->limit($limit + 1)
             ->get()
             ->map(fn (Message $m) => [
                 'id' => $m->id,
@@ -604,8 +579,13 @@ class MuseWorkerController extends Controller
                 'is_mine' => (int) $m->sender_id === (int) $worker->flowera_user_id,
             ]);
 
+        $hasMore = $messages->count() > $limit;
+        $page = $messages->take($limit);
+
         return response()->json([
-            'messages' => $messages->values(),
+            'messages' => $page->values(),
+            'has_more' => $hasMore,
+            'next_after_id' => $hasMore ? (int) $page->last()['id'] : null,
         ]);
     }
 
@@ -741,6 +721,24 @@ class MuseWorkerController extends Controller
         return back()->with('status', "Akses chat antar-pekerja #{$conversation->id} telah dinonaktifkan.");
     }
 
+    /** Register a private conversation as a task for every approved
+     *  worker who participates in it (unless admin disabled it). */
+    private function autoRegisterParticipantWorkers(Conversation $conversation): void
+    {
+        if ($conversation->isGroup()) {
+            return;
+        }
+        $participantIds = $conversation->participants()->pluck('users.id')->all();
+        MuseWorker::where('status', 'approved')
+            ->whereIn('flowera_user_id', $participantIds)
+            ->get()
+            ->each(function (MuseWorker $w) use ($conversation) {
+                if (! $w->allConversations()->where('conversations.id', $conversation->id)->exists()) {
+                    $w->allConversations()->attach($conversation->id, ['is_disabled' => false]);
+                }
+            });
+    }
+
     private function ensurePeerConversations(MuseWorker $worker): void
     {
         $others = MuseWorker::where('status', 'approved')
@@ -765,8 +763,7 @@ class MuseWorkerController extends Controller
                 ]);
             }
 
-            $worker->conversations()->syncWithoutDetaching([$conv->id]);
-            $other->conversations()->syncWithoutDetaching([$conv->id]);
+            $this->autoRegisterParticipantWorkers($conv);
         }
     }
 

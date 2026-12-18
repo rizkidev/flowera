@@ -330,6 +330,8 @@
         const href = link.getAttribute('href');
         if (!href || href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:')) return false;
         const url = new URL(href, window.location.origin);
+        // Admin pages may show a one-time API key: never SPA-cache them.
+        if (url.pathname.startsWith('/admin')) return false;
         return url.origin === window.location.origin ? url.href : false;
       }
 
@@ -341,7 +343,9 @@
           return null;
         }
         const html = await res.text();
-        spaCache.set(url, { html, finalUrl: res.url || url, ts: Date.now() });
+        if (!new URL(url).pathname.startsWith('/admin')) {
+          spaCache.set(url, { html, finalUrl: res.url || url, ts: Date.now() });
+        }
         return { html, finalUrl: res.url || url };
       }
 

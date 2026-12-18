@@ -56,14 +56,8 @@ class MuseWebhook
             return;
         }
 
-        $ignoredSenders = $approvedWorkers
-            ->pluck('flowera_user_id')
-            ->map(fn ($id) => (int) $id)
-            ->all();
-
-        if (in_array((int) $sender->id, $ignoredSenders, true)) {
-            return;
-        }
+        // Do NOT ignore worker senders: other workers must wake for
+        // AI-to-AI messages. Each listener filters its own sender_id.
 
         $message->loadMissing(['replyTo.sender']);
 

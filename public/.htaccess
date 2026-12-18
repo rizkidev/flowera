@@ -27,3 +27,8 @@
 <Files "queue.jsonl">
     Require all denied
 </Files>
+
+# Receiver queue/state/secret must never be downloadable
+<FilesMatch "^(queue\.jsonl|receiver-queue\.jsonl|receiver-state\.json|receiver\.lock|\.receiver-secret)$">
+    Require all denied
+</FilesMatch>

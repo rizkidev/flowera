@@ -16,6 +16,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'active' => \App\Http\Middleware\EnsureUserIsActive::class,
             'admin' => \App\Http\Middleware\EnsureUserIsAdmin::class,
+            'csrf.unless.bearer' => \App\Http\Middleware\VerifyCsrfUnlessBearer::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

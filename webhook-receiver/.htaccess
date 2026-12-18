@@ -1,5 +1,4 @@
-<Files "queue.jsonl">
+<FilesMatch "^(queue\.jsonl|receiver-queue\.jsonl|receiver-state\.json|receiver\.lock|\.receiver-secret)$">
     Require all denied
-</Files>
-
+</FilesMatch>
 Options -Indexes

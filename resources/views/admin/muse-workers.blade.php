@@ -28,26 +28,33 @@
       </div>
     </header>
 
-    @if(session('pairing_prompt'))
+    @if(!empty($status))
+      <div class="p-gutter-lg rounded-xl bg-success-container text-on-success-container border border-success/30">{{ $status }}</div>
+    @endif
+    @if($errors->any())
+      <div class="p-gutter-lg rounded-xl bg-error-container text-on-error-container border border-error/30">{{ $errors->first() }}</div>
+    @endif
+
+    @if(($pairingPrompt ?? null))
       <div class="p-gutter-lg rounded-xl bg-info-container text-on-info-container border border-info/30 flex flex-col gap-2">
         <div class="flex items-center justify-between gap-2">
           <span class="font-semibold">Prompt Siap Salin (Bersih Tanpa API Key / Token)</span>
           <button type="button" onclick="navigator.clipboard?.writeText(document.getElementById('pairing-prompt-box').value); this.textContent='Prompt Disalin!';"
                   class="px-gutter-md py-1.5 rounded-full bg-info text-on-info text-label-md cursor-pointer shrink-0">Salin Prompt</button>
         </div>
-        <textarea id="pairing-prompt-box" rows="8" readonly class="w-full p-3 rounded-lg bg-white/85 text-black font-mono text-body-sm border border-info/20">{{ session('pairing_prompt') }}</textarea>
+        <textarea id="pairing-prompt-box" rows="8" readonly class="w-full p-3 rounded-lg bg-white/85 text-black font-mono text-body-sm border border-info/20">{{ ($pairingPrompt ?? null) }}</textarea>
       </div>
     @endif
 
-    @if(session('new_worker_token'))
+    @if(($newWorkerToken ?? null))
       <div class="p-gutter-lg rounded-xl bg-success-container text-on-success-container border border-success/30 flex flex-col gap-2">
         <div class="flex items-center gap-2 font-semibold">
           <span class="material-symbols-outlined text-[20px]">key</span>
-          <span>Token Laporan untuk {{ session('new_worker_name') }} (Tampil Sekali Saja!)</span>
+          <span>Token Laporan untuk {{ $newWorkerName }} (Tampil Sekali Saja!)</span>
         </div>
-        <p class="text-body-sm">Salin dan berikan token ini ke pekerja Muse sekarang. Setelah halaman ini ditutup, token tidak dapat dilihat lagi.</p>
+        <p class="text-body-sm">Masukkan token ini sendiri ke kartu penyimpanan aman di akun Muse pekerja (jangan kirim lewat chat). Setelah halaman ini ditutup, token tidak dapat dilihat lagi.</p>
         <div class="flex items-center gap-2">
-          <code id="once-token" class="flex-1 px-3 py-2 rounded-lg bg-white/80 text-black font-mono text-body-sm break-all select-all">{{ session('new_worker_token') }}</code>
+          <code id="once-token" class="flex-1 px-3 py-2 rounded-lg bg-white/80 text-black font-mono text-body-sm break-all select-all">{{ ($newWorkerToken ?? null) }}</code>
           <button type="button" onclick="navigator.clipboard?.writeText(document.getElementById('once-token').textContent); this.textContent='Disalin!';"
                   class="px-gutter-md py-2 rounded-full bg-success text-on-success text-label-md cursor-pointer shrink-0">Salin</button>
         </div>
@@ -204,7 +211,11 @@
         @endforeach
       </div>
     </div>
-    <p class="text-body-sm text-warning">Catatan: Jika nama pekerja sudah ada, API key lama akan diganti dan langsung tidak berlaku.</p>
+    @error('name')<p class="text-body-sm text-error">{{ $message }}</p>@enderror
+    <label class="flex items-start gap-2 text-body-sm text-warning cursor-pointer">
+      <input type="checkbox" name="confirm_rotate" value="1" class="mt-0.5">
+      <span>Saya paham: bila nama pekerja sudah ada, Generate akan merotasi API key dan pekerja lama langsung berhenti sampai API key baru dimasukkan ke kartu amannya.</span>
+    </label>
     <button type="submit" class="px-gutter-xl py-gutter-sm rounded-full bg-light-primary text-light-on-primary text-label-lg cursor-pointer">Generate Prompt &amp; API Key</button>
   </form>
 </div>

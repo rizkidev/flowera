@@ -19,6 +19,8 @@ class ChunkedUpload extends Model
         'reply_to_id',
         'is_worker',
         'expires_at',
+        'status',
+        'message_id',
     ];
 
     protected function casts(): array

@@ -12,11 +12,16 @@ use App\Services\MuseWebhook;
 use App\Services\WebPushService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 
 class ChunkedUploadController extends Controller
 {
+    public const CHUNK_SIZE = 2097152; // 2 MiB
+
+    public const MAX_TOTAL_SIZE = 524288000; // 500 MiB
+
     public function init(Request $request, Conversation $conversation): JsonResponse
     {
         [$user, $isWorker] = $this->resolveActor($request, $conversation);
@@ -29,14 +34,45 @@ class ChunkedUploadController extends Controller
 
         $data = $request->validate([
             'original_name' => ['required', 'string', 'max:255'],
+            // Client MIME is ignored; the server detects it at complete().
             'mime_type' => ['nullable', 'string', 'max:120'],
-            'total_size' => ['required', 'integer', 'min:1'],
-            'total_chunks' => ['required', 'integer', 'min:1'],
+            'total_size' => ['required', 'integer', 'min:1', 'max:' . self::MAX_TOTAL_SIZE],
+            'total_chunks' => ['required', 'integer', 'min:1', 'max:' . (int) ceil(self::MAX_TOTAL_SIZE / self::CHUNK_SIZE)],
             'caption' => ['nullable', 'string', 'max:5000'],
+            'upload_id' => ['nullable', 'uuid'],
             'reply_to_id' => ['nullable', 'integer',
                 \Illuminate\Validation\Rule::exists('messages', 'id')
                     ->where('conversation_id', $conversation->id)],
         ]);
+
+        $expectedChunks = (int) ceil($data['total_size'] / self::CHUNK_SIZE);
+        if ((int) $data['total_chunks'] !== $expectedChunks) {
+            return response()->json([
+                'error' => "total_chunks tidak cocok: untuk ukuran ini harus {$expectedChunks} potongan 2 MB.",
+            ], 422);
+        }
+
+        $this->cleanupExpired();
+
+        // Resume: same owner/conversation/file, not expired, not completed.
+        if (! empty($data['upload_id'])) {
+            $existing = ChunkedUpload::where('upload_id', $data['upload_id'])
+                ->where('user_id', $user->id)
+                ->where('conversation_id', $conversation->id)
+                ->where('total_size', $data['total_size'])
+                ->where('original_name', $data['original_name'])
+                ->first();
+            if ($existing && $existing->status !== 'completed'
+                && $existing->expires_at->isFuture()) {
+                return response()->json([
+                    'ok' => true,
+                    'upload_id' => $existing->upload_id,
+                    'chunk_size' => self::CHUNK_SIZE,
+                    'received_chunks' => $existing->received_chunks ?? [],
+                    'resumed' => true,
+                ]);
+            }
+        }
 
         $storageDir = storage_path('app/public');
         File::ensureDirectoryExists($storageDir);
@@ -50,14 +86,12 @@ class ChunkedUploadController extends Controller
             ], 422);
         }
 
-        $this->cleanupExpired();
-
         $upload = ChunkedUpload::create([
             'upload_id' => (string) Str::uuid(),
             'user_id' => $user->id,
             'conversation_id' => $conversation->id,
             'original_name' => $data['original_name'],
-            'mime_type' => $data['mime_type'] ?: 'application/octet-stream',
+            'mime_type' => 'application/octet-stream', // replaced by server detection at complete()
             'total_size' => $data['total_size'],
             'total_chunks' => $data['total_chunks'],
             'received_chunks' => [],
@@ -70,7 +104,7 @@ class ChunkedUploadController extends Controller
         return response()->json([
             'ok' => true,
             'upload_id' => $upload->upload_id,
-            'chunk_size' => 2097152,
+            'chunk_size' => self::CHUNK_SIZE,
             'received_chunks' => [],
         ]);
     }
@@ -82,26 +116,75 @@ class ChunkedUploadController extends Controller
         if (! $user || $user->id !== $upload->user_id) {
             return response()->json(['error' => 'Unauthorized'], 401);
         }
+        if ($upload->status === 'completed') {
+            return response()->json(['ok' => true, 'received_chunks' => $upload->received_chunks ?? [], 'completed' => true]);
+        }
+        if ($upload->expires_at->isPast()) {
+            $this->discard($upload);
+
+            return response()->json(['error' => 'Upload kedaluwarsa, mulai lagi dari awal.'], 410);
+        }
 
         $data = $request->validate([
             'chunk_index' => ['required', 'integer', 'min:0', 'max:' . ($upload->total_chunks - 1)],
-            'chunk' => ['required', 'file'],
+            'chunk' => ['required', 'file', 'max:' . (int) (self::CHUNK_SIZE / 1024)],
         ]);
+
+        $index = (int) $data['chunk_index'];
+        $expectedSize = $index === $upload->total_chunks - 1
+            ? $upload->total_size - (self::CHUNK_SIZE * ($upload->total_chunks - 1))
+            : self::CHUNK_SIZE;
+        if ($request->file('chunk')->getSize() !== $expectedSize) {
+            return response()->json([
+                'error' => "Ukuran potongan ke-{$index} harus {$expectedSize} byte.",
+            ], 422);
+        }
 
         $chunkDir = storage_path("app/chunks/{$uploadId}");
         File::ensureDirectoryExists($chunkDir);
-        $request->file('chunk')->move($chunkDir, $data['chunk_index'] . '.part');
+        // Write to a temp name then rename so a concurrent complete()
+        // never reads a half-written part.
+        $tmp = "{$chunkDir}/{$index}.part.tmp." . getmypid();
+        $request->file('chunk')->move($chunkDir, basename($tmp));
+        rename($tmp, "{$chunkDir}/{$index}.part");
 
-        $received = $upload->received_chunks ?? [];
-        if (! in_array((int) $data['chunk_index'], $received, true)) {
-            $received[] = (int) $data['chunk_index'];
-            sort($received);
-            $upload->update(['received_chunks' => $received]);
-        }
+        $received = DB::transaction(function () use ($upload, $index) {
+            $locked = ChunkedUpload::whereKey($upload->id)->lockForUpdate()->first();
+            $received = $locked->received_chunks ?? [];
+            if (! in_array($index, $received, true)) {
+                $received[] = $index;
+                sort($received);
+                $locked->update(['received_chunks' => $received]);
+            }
+
+            return $received;
+        });
 
         return response()->json([
             'ok' => true,
             'received_chunks' => $received,
+        ]);
+    }
+
+    public function status(Request $request, string $uploadId): JsonResponse
+    {
+        $this->cleanupExpired();
+        $upload = ChunkedUpload::where('upload_id', $uploadId)->firstOrFail();
+        [$user] = $this->resolveActor($request, Conversation::findOrFail($upload->conversation_id));
+        if (! $user || $user->id !== $upload->user_id) {
+            return response()->json(['error' => 'Unauthorized'], 401);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'upload_id' => $upload->upload_id,
+            'status' => $upload->status ?? 'pending',
+            'total_size' => (int) $upload->total_size,
+            'total_chunks' => (int) $upload->total_chunks,
+            'chunk_size' => self::CHUNK_SIZE,
+            'received_chunks' => $upload->received_chunks ?? [],
+            'message_id' => $upload->message_id,
+            'expires_at' => $upload->expires_at?->toIso8601String(),
         ]);
     }
 
@@ -117,57 +200,98 @@ class ChunkedUploadController extends Controller
             return response()->json(['error' => $denied], 403);
         }
 
-        $chunkDir = storage_path("app/chunks/{$uploadId}");
-        for ($i = 0; $i < $upload->total_chunks; $i++) {
-            if (! is_file("{$chunkDir}/{$i}.part")) {
-                return response()->json([
-                    'error' => "Potongan ke-{$i} belum diterima.",
-                    'received_chunks' => $upload->received_chunks ?? [],
-                ], 422);
+        // Idempotent + locked: a second complete() (double click, retry,
+        // two tabs) waits for the first, then returns the same message
+        // instead of creating a duplicate file/message.
+        $result = DB::transaction(function () use ($upload, $conversation, $user, $isWorker, $uploadId) {
+            $locked = ChunkedUpload::whereKey($upload->id)->lockForUpdate()->first();
+
+            if ($locked->status === 'completed' && $locked->message_id) {
+                $message = Message::with(['sender', 'replyTo.sender'])->find($locked->message_id);
+
+                return ['message' => $message ? $this->formatMessage($message, $isWorker) : null, 'duplicate' => true];
             }
+            if ($locked->expires_at->isPast()) {
+                return ['expired' => true];
+            }
+
+            $chunkDir = storage_path("app/chunks/{$uploadId}");
+            for ($i = 0; $i < $locked->total_chunks; $i++) {
+                if (! is_file("{$chunkDir}/{$i}.part")) {
+                    return [
+                        'missing' => $i,
+                        'received_chunks' => $locked->received_chunks ?? [],
+                    ];
+                }
+            }
+
+            $attachDir = storage_path('app/public/attachments');
+            File::ensureDirectoryExists($attachDir);
+            $randomName = Str::uuid() . '.bin';
+            $relativePath = "attachments/{$randomName}";
+            $finalPath = "{$attachDir}/{$randomName}";
+
+            $out = fopen($finalPath, 'wb');
+            for ($i = 0; $i < $locked->total_chunks; $i++) {
+                $in = fopen("{$chunkDir}/{$i}.part", 'rb');
+                stream_copy_to_stream($in, $out);
+                fclose($in);
+            }
+            fclose($out);
+
+            $actualSize = filesize($finalPath);
+            if ($actualSize !== (int) $locked->total_size || $actualSize > self::MAX_TOTAL_SIZE) {
+                @unlink($finalPath);
+
+                return ['size_mismatch' => $actualSize];
+            }
+
+            // MIME is always detected by the server, never from the client.
+            $mimeType = mime_content_type($finalPath) ?: 'application/octet-stream';
+
+            $formatted = $this->createAttachmentMessage(
+                $conversation,
+                $user,
+                $relativePath,
+                $locked->original_name,
+                $mimeType,
+                $actualSize,
+                $locked->caption,
+                $locked->reply_to_id,
+                $isWorker
+            );
+
+            $locked->update([
+                'status' => 'completed',
+                'message_id' => $formatted['id'],
+                'mime_type' => $mimeType,
+            ]);
+            File::deleteDirectory($chunkDir);
+
+            return ['message' => $formatted, 'duplicate' => false];
+        });
+
+        if (! empty($result['expired'])) {
+            $this->discard($upload);
+
+            return response()->json(['error' => 'Upload kedaluwarsa, mulai lagi dari awal.'], 410);
         }
-
-        $attachDir = storage_path('app/public/attachments');
-        File::ensureDirectoryExists($attachDir);
-        $randomName = Str::uuid() . '.bin';
-        $relativePath = "attachments/{$randomName}";
-        $finalPath = "{$attachDir}/{$randomName}";
-
-        $out = fopen($finalPath, 'wb');
-        for ($i = 0; $i < $upload->total_chunks; $i++) {
-            $in = fopen("{$chunkDir}/{$i}.part", 'rb');
-            stream_copy_to_stream($in, $out);
-            fclose($in);
-        }
-        fclose($out);
-
-        $actualSize = filesize($finalPath);
-        if ($actualSize !== (int) $upload->total_size) {
-            @unlink($finalPath);
+        if (isset($result['missing'])) {
             return response()->json([
-                'error' => "Ukuran file akhir ({$actualSize}) tidak cocok dengan ukuran total ({$upload->total_size}).",
+                'error' => "Potongan ke-{$result['missing']} belum diterima.",
+                'received_chunks' => $result['received_chunks'],
+            ], 422);
+        }
+        if (isset($result['size_mismatch'])) {
+            return response()->json([
+                'error' => "Ukuran file akhir ({$result['size_mismatch']}) tidak cocok dengan ukuran total ({$upload->total_size}).",
             ], 422);
         }
 
-        File::deleteDirectory($chunkDir);
-
-        $message = $this->createAttachmentMessage(
-            $conversation,
-            $user,
-            $relativePath,
-            $upload->original_name,
-            mime_content_type($finalPath) ?: 'application/octet-stream',
-            $actualSize,
-            $upload->caption,
-            $upload->reply_to_id,
-            $isWorker
-        );
-
-        $upload->delete();
-
         return response()->json([
             'ok' => true,
-            'message' => $message,
+            'duplicate' => $result['duplicate'] ?? false,
+            'message' => $result['message'],
         ]);
     }
 
@@ -182,7 +306,7 @@ class ChunkedUploadController extends Controller
         }
 
         $request->validate([
-            'file' => ['required', 'file'],
+            'file' => ['required', 'file', 'max:' . (int) (self::MAX_TOTAL_SIZE / 1024)],
             'caption' => ['nullable', 'string', 'max:5000'],
         ]);
 
@@ -240,7 +364,24 @@ class ChunkedUploadController extends Controller
 
         $message->load(['sender', 'replyTo.sender']);
 
-        $formatted = [
+        $formatted = $this->formatMessage($message, $isWorker);
+
+        try {
+            broadcast(new MessageSent($conversation, $message, $formatted))->toOthers();
+        } catch (\Throwable $e) {
+        }
+
+        app()->terminating(function () use ($message, $conversation, $user) {
+            MuseWebhook::messageCreated($message, $conversation, $user);
+            app(WebPushService::class)->sendNewMessageNotification($conversation, $message, $user);
+        });
+
+        return $formatted;
+    }
+
+    private function formatMessage(Message $message, bool $isWorker): array
+    {
+        return [
             'id' => $message->id,
             'sender_id' => $message->sender_id,
             'sender_name' => $message->sender->name,
@@ -258,18 +399,6 @@ class ChunkedUploadController extends Controller
             'is_read' => false,
             'is_starred' => false,
         ];
-
-        try {
-            broadcast(new MessageSent($conversation, $message, $formatted))->toOthers();
-        } catch (\Throwable $e) {
-        }
-
-        app()->terminating(function () use ($message, $conversation, $user) {
-            MuseWebhook::messageCreated($message, $conversation, $user);
-            app(WebPushService::class)->sendNewMessageNotification($conversation, $message, $user);
-        });
-
-        return $formatted;
     }
 
     private function resolveActor(Request $request, Conversation $conversation): array
@@ -322,9 +451,17 @@ class ChunkedUploadController extends Controller
 
     private function cleanupExpired(): void
     {
-        ChunkedUpload::where('expires_at', '<', now())->get()->each(function (ChunkedUpload $u) {
-            File::deleteDirectory(storage_path("app/chunks/{$u->upload_id}"));
-            $u->delete();
-        });
+        // Opportunistic cleanup (shared hosting: no scheduler assumed).
+        // Completed rows survive until expiry so a retried complete()
+        // still returns the same message.
+        ChunkedUpload::where('expires_at', '<', now())
+            ->limit(50)->get()
+            ->each(fn (ChunkedUpload $u) => $this->discard($u));
+    }
+
+    private function discard(ChunkedUpload $upload): void
+    {
+        File::deleteDirectory(storage_path("app/chunks/{$upload->upload_id}"));
+        $upload->delete();
     }
 }
