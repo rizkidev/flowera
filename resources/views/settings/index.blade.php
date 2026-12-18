@@ -108,9 +108,9 @@
                 <label class="inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-full bg-light-secondary-container text-light-on-secondary-container text-label-md hover:bg-light-surface-variant cursor-pointer w-fit">
                   <span class="material-symbols-outlined text-[18px]">photo_camera</span>
                   <span>Ubah foto profil</span>
-                  <input type="file" name="avatar" accept="image/*" class="hidden">
+                  <input type="file" name="avatar" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden">
                 </label>
-                <p class="text-body-sm text-light-on-surface-variant">Format PNG atau JPG, maksimal 2 MB</p>
+                <p class="text-body-sm text-light-on-surface-variant">Format PNG, JPG, WebP, atau GIF (animasi tetap bergerak), maksimal 2 MB</p>
               </div>
             </div>
 

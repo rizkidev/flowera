@@ -331,7 +331,7 @@
       </div>
 
       <!-- Messages Feed -->
-      <div id="messages-feed" class="flex-1 min-h-0 px-gutter-md lg:px-gutter-xl py-gutter-xl flex flex-col gap-gutter-md overflow-y-auto">
+      <div id="messages-feed" class="flex-1 min-h-0 min-w-0 px-gutter-md lg:px-gutter-xl py-gutter-xl flex flex-col gap-gutter-md overflow-y-auto overflow-x-hidden">
         <div class="self-center px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/50 text-label-md text-light-on-surface-variant shadow-sm">
           Hari ini
         </div>
@@ -399,7 +399,7 @@
             @endif
 
             @if($msg->body)
-              <p class="text-body-md text-pretty whitespace-pre-line">{{ $msg->body }}</p>
+              <p class="text-body-md text-pretty whitespace-pre-line break-words [overflow-wrap:anywhere]">{{ $msg->body }}</p>
             @endif
 
             <div class="flex items-center justify-end gap-1.5 mt-1">
@@ -1281,7 +1281,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm')}
     function buildMessageElement(m) {
       const div = document.createElement('div');
       div.dataset.messageId = m.id;
-      div.className = `group relative max-w-[85%] lg:max-w-lg rounded-lg px-gutter-lg py-gutter-md shadow-sm ${m.is_mine ? 'self-end bg-light-primary-container text-light-on-primary rounded-tr-sm' : 'self-start bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface rounded-tl-sm border border-light-outline-variant/40'}`;
+      div.className = `group relative max-w-[85%] lg:max-w-lg min-w-0 break-words [overflow-wrap:anywhere] rounded-lg px-gutter-lg py-gutter-md shadow-sm ${m.is_mine ? 'self-end bg-light-primary-container text-light-on-primary rounded-tr-sm' : 'self-start bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface rounded-tl-sm border border-light-outline-variant/40'}`;
 
       let html = '';
       if (!m.is_mine && currentIsGroup) {
@@ -1358,11 +1358,13 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm')}
     let lastTypingSent = 0;
 
     if (window.Pusher && pusherKey) {
+      try { window.__floweraPusher?.disconnect?.(); } catch (e) {}
       const pusher = new Pusher(pusherKey, {
         cluster: pusherCluster,
         authEndpoint: '/broadcasting/auth',
         auth: { headers: { 'X-CSRF-TOKEN': csrfToken } },
       });
+      window.__floweraPusher = pusher;
 
       let wasDisconnected = false;
       pusher.connection.bind('state_change', (states) => {

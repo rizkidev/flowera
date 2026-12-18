@@ -138,6 +138,12 @@
   <style>
     .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
     [hidden] { display: none !important; }
+    html, body { overflow-x: hidden; }
+    [data-avatar] { border-radius: 9999px; overflow: hidden; aspect-ratio: 1 / 1; flex: none; }
+    [data-avatar] > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 9999px; }
+    #messages-feed { overflow-x: hidden; }
+    #messages-feed [data-message-id] { max-width: min(85%, 32rem); overflow-wrap: anywhere; word-break: break-word; }
+    #messages-feed [data-message-id] img, #messages-feed [data-message-id] video { max-width: 100%; }
   </style>
   @stack('head')
 </head>
@@ -160,7 +166,6 @@
   <div id="spa-root">
     @yield('content')
   </div>
-  <div id="spa-page-overlay" hidden class="fixed inset-0 z-35 bg-light-surface dark:bg-dark-surface overflow-y-auto"></div>
 
   <script>
     window.previewFloweraSound = function (type = 'chime') {
@@ -323,6 +328,19 @@
       window.__floweraSpaInit = true;
 
       const spaCache = new Map();
+      let navSeq = 0;
+      // Track page intervals; cleared on every clean render so old
+      // pages never keep polling/rendering over the new page.
+      if (!window.__floweraIntervalTracking) {
+        window.__floweraIntervalTracking = true;
+        window.__floweraIntervals = window.__floweraIntervals || [];
+        const origSetInterval = window.setInterval.bind(window);
+        window.setInterval = function (...args) {
+          const id = origSetInterval(...args);
+          window.__floweraIntervals.push(id);
+          return id;
+        };
+      }
       const CACHE_TTL_MS = 60000;
       // Token/settings change often: never serve them stale beyond a
       // render-then-revalidate pass, and mutations invalidate them.
@@ -358,7 +376,7 @@
             const rawUrl = typeof input === 'string' ? input : input.url;
             const path = new URL(rawUrl, window.location.origin).pathname;
             if (method !== 'GET' && res.ok) {
-              if (path.startsWith('/settings')) window.floweraInvalidateCache(['/settings', '/chat']);
+              if (path.startsWith('/settings') || path.startsWith('/profile')) window.floweraInvalidateCache(['/settings', '/chat', '/groups', '/contacts', '/token-tracker']);
               else if (path.startsWith('/token-tracker')) window.floweraInvalidateCache(['/token-tracker']);
               else if (path.startsWith('/chat') || path.startsWith('/uploads') || path.startsWith('/groups') || path.startsWith('/messages')) {
                 window.floweraInvalidateCache(['/chat', '/groups']);
@@ -403,19 +421,14 @@
       }
 
       function showBootstrapSummary(url) {
-        const path = new URL(url, window.location.origin).pathname
-          + (new URL(url, window.location.origin).search || '');
-        const html = bootstrapSummaryHtml(path);
+        const parsed = new URL(url, window.location.origin);
+        const html = bootstrapSummaryHtml(parsed.pathname + (parsed.search || ''));
         if (!html) return false;
-        const overlay = document.getElementById('spa-page-overlay');
         const curRoot = document.getElementById('spa-root');
-        if (isChatPage() && overlay && !path.startsWith('/chat')) {
-          overlay.innerHTML = html;
-          overlay.removeAttribute('hidden');
-          return true;
-        }
-        if (curRoot) { curRoot.innerHTML = html; return true; }
-        return false;
+        if (!curRoot) return false;
+        curRoot.innerHTML = html;
+        window.scrollTo(0, 0);
+        return true;
       }
 
       // Apply the cached bootstrap snapshot to the server-rendered chat
@@ -473,54 +486,25 @@
         const doc = new DOMParser().parseFromString(html, 'text/html');
         const nextRoot = doc.getElementById('spa-root');
         const curRoot = document.getElementById('spa-root');
-        const overlay = document.getElementById('spa-page-overlay');
         if (!nextRoot || !curRoot) return false;
 
-        const targetPath = new URL(finalUrl, window.location.origin).pathname;
-        const targetIsChat = targetPath.startsWith('/chat');
-
-        // If we are currently on /chat and navigating to a non-chat menu, keep #spa-root (Pusher + draft + scroll) alive!
-        if (isChatPage() && !targetIsChat && overlay) {
-          document.title = doc.title;
-          overlay.innerHTML = nextRoot.innerHTML;
-          overlay.removeAttribute('hidden');
-          if (pushState) history.pushState({ spaUrl: finalUrl, overlay: true }, '', finalUrl);
-          doc.querySelectorAll('body script[data-spa-exec], body > script:not([src])').forEach((oldScript) => {
-            const text = oldScript.textContent || '';
-            if (text.includes('__floweraSpaInit') || text.includes('FLOWERA_VAPID_PUBLIC_KEY')) return;
-            const s = document.createElement('script');
-            s.textContent = text;
-            document.body.appendChild(s);
-            s.remove();
-          });
-          return true;
-        }
-
-        // Returning to /chat while overlay is open: just hide overlay! Instant 0ms!
-        if (targetIsChat && overlay && !overlay.hasAttribute('hidden') && curRoot.querySelector('#chat-room-main')) {
-          overlay.setAttribute('hidden', '');
-          overlay.innerHTML = '';
-          if (pushState) history.pushState({ spaUrl: finalUrl }, '', finalUrl);
-          return true;
-        }
-
-        if (overlay) {
-          overlay.setAttribute('hidden', '');
-          overlay.innerHTML = '';
-        }
-
+        // Clean replace only: the fetched page already contains its own
+        // nav/header, so stacking it over the old page (overlay) left
+        // the old chat header and a duplicate nav in the DOM.
+        nextRoot.querySelectorAll('#spa-root, #spa-page-overlay').forEach((el) => el.remove());
+        document.querySelectorAll('#spa-page-overlay').forEach((el) => el.remove());
         if (window.__floweraIntervals) {
-          window.__floweraIntervals.forEach(id => clearInterval(id));
+          window.__floweraIntervals.forEach((id) => clearInterval(id));
           window.__floweraIntervals = [];
         }
+        try { window.__floweraPusher?.disconnect?.(); } catch (e) {}
+        window.__floweraPusher = null;
+        window.floweraPusherConnected = false;
 
         document.title = doc.title;
         document.documentElement.className = doc.documentElement.className;
         curRoot.innerHTML = nextRoot.innerHTML;
-
-        if (pushState) {
-          history.pushState({ spaUrl: finalUrl }, '', finalUrl);
-        }
+        if (pushState) history.pushState({ spaUrl: finalUrl }, '', finalUrl);
 
         doc.querySelectorAll('body script[data-spa-exec], body > script:not([src])').forEach((oldScript) => {
           const text = oldScript.textContent || '';
@@ -536,28 +520,28 @@
       }
 
       async function spaNavigate(url, pushState = true) {
+        const mySeq = ++navSeq;
         try {
           const cached = spaCache.get(url);
           if (cached) {
-            // Stale-while-revalidate: render cache instantly, refresh
-            // in the background (always for token/settings).
             renderHtml(cached.html, cached.finalUrl, pushState);
             if ((Date.now() - cached.ts) >= ttlFor(url)) {
               fetchHtml(url).then((fresh) => {
-                if (fresh && window.location.href === url) renderHtml(fresh.html, fresh.finalUrl, false);
+                if (fresh && mySeq === navSeq && window.location.href === url) {
+                  renderHtml(fresh.html, fresh.finalUrl, false);
+                }
               }).catch(() => {});
             }
             return;
           }
-          // No cached HTML yet: paint the bootstrap summary instantly
-          // (from phone cache) instead of a blank/loading menu.
           showBootstrapSummary(url);
           const result = await fetchHtml(url);
+          if (mySeq !== navSeq) return; // a newer navigation won
           if (!result || !renderHtml(result.html, result.finalUrl, pushState)) {
             window.location.href = url;
           }
         } catch (e) {
-          window.location.href = url;
+          if (mySeq === navSeq) window.location.href = url;
         }
       }
 
@@ -585,7 +569,7 @@
         if (action.includes('/settings') || action.includes('/token-tracker')) {
           // Next load must not render stale settings/token from cache.
           try { localStorage.removeItem(BOOTSTRAP_KEY); } catch (err) {}
-          window.floweraInvalidateCache(['/settings', '/token-tracker', '/chat']);
+          window.floweraInvalidateCache(['/settings', '/token-tracker', '/chat', '/groups', '/contacts']);
         }
         if (e.target && e.target.action && e.target.action.includes('/logout')) {
           Object.keys(localStorage).forEach((k) => {
