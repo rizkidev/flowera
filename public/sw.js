@@ -1,9 +1,9 @@
-const SHELL_CACHE = 'flowera-shell-v3';
-const RUNTIME_CACHE = 'flowera-runtime-v3';
+const SHELL_CACHE = 'flowera-shell-v4';
+const RUNTIME_CACHE = 'flowera-runtime-v4';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(SHELL_CACHE).then((cache) => cache.addAll(['/images/icon.png', '/images/text-logo.png', '/manifest.json']).catch(() => {}))
+    caches.open(SHELL_CACHE).then((cache) => cache.addAll(['/pwa/icon-192.png', '/pwa/icon-512.png', '/pwa/icon-512-maskable.png', '/images/text-logo.png']).catch(() => {}))
   );
   self.skipWaiting();
 });
@@ -20,7 +20,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   const isStaticAsset = url.pathname.startsWith('/images/')
     || url.pathname.startsWith('/build/')
-    || url.pathname === '/manifest.json'
+    || url.pathname.startsWith('/pwa/')
     || /\.(?:css|js|woff2?|png|jpe?g|webp|svg|ico)$/.test(url.pathname);
   if (url.origin === self.location.origin && isStaticAsset) {
     // Cache-first for shell/static assets, refresh in background.
@@ -68,8 +68,8 @@ self.addEventListener('push', (event) => {
   const title = data.title || 'Flow Era';
   const options = {
     body: data.body || 'Anda memiliki pesan baru.',
-    icon: data.icon || '/images/icon.png',
-    badge: data.badge || '/images/icon.png',
+    icon: data.icon || '/pwa/icon-192.png',
+    badge: data.badge || '/pwa/icon-192.png',
     tag: data.conversation_id ? `flowera-chat-${data.conversation_id}` : 'flowera-msg',
     renotify: true,
     data: {

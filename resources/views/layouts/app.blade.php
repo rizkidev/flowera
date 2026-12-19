@@ -9,8 +9,28 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <meta name="theme-color" content="#004CB1">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="FlowEra">
   <link rel="manifest" href="/manifest.json">
-  <link rel="icon" type="image/png" href="{{ asset('images/icon.png') }}">
+  <link rel="icon" type="image/png" sizes="192x192" href="/pwa/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/pwa/icon-180.png">
+  <script>
+    // Capture the install prompt as early as possible: Chrome fires
+    // beforeinstallprompt once, and a listener registered late (after
+    // the chat scripts) can miss it, leaving the Install button dead.
+    window.deferredPwaPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      window.deferredPwaPrompt = e;
+      window.dispatchEvent(new CustomEvent('flowera:pwa-installable'));
+    });
+    window.addEventListener('appinstalled', () => {
+      window.deferredPwaPrompt = null;
+      window.dispatchEvent(new CustomEvent('flowera:pwa-installed'));
+    });
+  </script>
   <title>@yield('title', 'FlowEra — Komunikasi Tim Real-Time')</title>
   <link rel="preconnect" href="https://cdn.tailwindcss.com">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -223,60 +243,34 @@
       } catch (e) {}
     };
 
-    window.deferredPwaPrompt = null;
-    window.addEventListener('beforeinstallprompt', (e) => {
-      e.preventDefault();
-      window.deferredPwaPrompt = e;
-    });
-
-    window.installFloweraPwa = async function () {
-      const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-      if (window.deferredPwaPrompt) {
-        window.deferredPwaPrompt.prompt();
-        const choice = await window.deferredPwaPrompt.userChoice;
-        window.previewFloweraSound = function (type = 'chime') {
-      try {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!AudioCtx) return;
-        const ctx = new AudioCtx();
-        const now = ctx.currentTime;
-        const patterns = {
-          chime: [[587.33, 0, 0.25], [880, 0.11, 0.25]],
-          pop: [[420, 0, 0.12], [760, 0.05, 0.14]],
-          bell: [[1046.5, 0, 0.35]],
-          droplet: [[620, 0, 0.1], [1120, 0.07, 0.18]],
-          marimba: [[523.25, 0, 0.16], [659.25, 0.09, 0.16], [783.99, 0.18, 0.22]],
-          ding: [[880, 0, 0.2]],
-        };
-        const notes = patterns[type] || patterns.chime;
-        notes.forEach(([freq, delay, dur]) => {
-          const osc = ctx.createOscillator();
-          const gain = ctx.createGain();
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(freq, now + delay);
-          gain.gain.setValueAtTime(0.001, now + delay);
-          gain.gain.exponentialRampToValueAtTime(0.14, now + delay + 0.02);
-          gain.gain.exponentialRampToValueAtTime(0.001, now + delay + dur);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(now + delay);
-          osc.stop(now + delay + dur + 0.02);
-        });
-      } catch (e) {}
+    window.isFloweraPwaInstalled = function () {
+      return window.matchMedia('(display-mode: standalone)').matches
+        || window.navigator.standalone === true;
     };
 
-    window.deferredPwaPrompt = null;
+    // Returns 'accepted', 'dismissed', 'installed', or 'unavailable'
+    // (browser has not offered an install prompt: iOS Safari, already
+    // installed, or install criteria not met yet).
+    window.installFloweraPwa = async function () {
+      if (window.isFloweraPwaInstalled()) return 'installed';
+      const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+      if (window.deferredPwaPrompt) {
+        const promptEvent = window.deferredPwaPrompt;
+        window.deferredPwaPrompt = null;
+        await promptEvent.prompt();
+        const choice = await promptEvent.userChoice;
         if (choice?.outcome === 'accepted') {
           await window.subscribeFloweraPush?.(false);
+          return 'accepted';
         }
-        return;
+        return 'dismissed';
       }
-      await window.subscribeFloweraPush?.(true);
       if (isMobile) {
-        alert('Untuk memasang FlowEra versi Mobile: ketuk menu browser (ikon titik tiga / Share) lalu pilih "Add to Home Screen" / "Install App".');
+        alert('Untuk memasang FlowEra: ketuk menu browser (ikon titik tiga / Share) lalu pilih "Install App" / "Add to Home Screen".');
       } else {
-        alert('Untuk memasang FlowEra versi PC: klik ikon Install di ujung kanan address bar browser Anda.');
+        alert('Untuk memasang FlowEra di PC: klik ikon Install di ujung kanan address bar browser Anda.');
       }
+      return 'unavailable';
     };
 
     const FLOWERA_VAPID_PUBLIC_KEY = @json(config('webpush.vapid.public_key'));
@@ -335,7 +329,7 @@
     };
 
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').then(() => {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).then(() => {
         @auth
         if ('Notification' in window && Notification.permission === 'granted') {
           window.subscribeFloweraPush(false).catch(() => {});

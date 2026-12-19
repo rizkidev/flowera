@@ -9,6 +9,7 @@ use App\Http\Controllers\ContactController;
 use App\Http\Controllers\GroupController;
 use App\Http\Controllers\MuseWorkerController;
 use App\Http\Controllers\PushSubscriptionController;
+use App\Http\Controllers\PwaController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\TokenTrackerController;
 use App\Http\Controllers\WorkerAdminController;
@@ -81,6 +82,13 @@ Route::group([], function () use ($servePublicFile) {
     Route::get('/media/{path}', $servePublicFile)->where('path', '.*');
     Route::get('/storage/{path}', $servePublicFile)->where('path', '.*');
 });
+
+// PWA icons at the exact sizes the manifest declares (192/512/
+// maskable, 180 for Apple touch icon), generated from the master logo.
+Route::get('/pwa/icon-{size}.png', [PwaController::class, 'icon'])
+    ->where('size', '180|192|512')->name('pwa.icon');
+Route::get('/pwa/icon-{size}-maskable.png', fn (int $size) => app(PwaController::class)->icon($size, true))
+    ->where('size', '512')->name('pwa.icon.maskable');
 
 Route::get('/', function () {
     return auth()->check()

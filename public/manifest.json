@@ -1,15 +1,38 @@
 {
-  "name": "FlowEra — Komunikasi Tim Real-Time",
-  "short_name": "FlowEra",
-  "start_url": "/chat",
-  "display": "standalone",
   "background_color": "#FAF8FF",
-  "theme_color": "#004CB1",
+  "categories": [
+    "productivity",
+    "communication"
+  ],
+  "description": "Chat tim dan pekerja AI real-time seperti WhatsApp Web.",
+  "dir": "ltr",
+  "display": "standalone",
   "icons": [
     {
-      "src": "/images/icon.png",
+      "purpose": "any",
+      "sizes": "192x192",
+      "src": "/pwa/icon-192.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "any",
       "sizes": "512x512",
+      "src": "/pwa/icon-512.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "maskable",
+      "sizes": "512x512",
+      "src": "/pwa/icon-512-maskable.png",
       "type": "image/png"
     }
-  ]
+  ],
+  "id": "/chat",
+  "lang": "id",
+  "name": "FlowEra — Komunikasi Tim Real-Time",
+  "orientation": "portrait",
+  "scope": "/",
+  "short_name": "FlowEra",
+  "start_url": "/chat",
+  "theme_color": "#004CB1"
 }

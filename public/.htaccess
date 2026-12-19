@@ -32,3 +32,15 @@
 <FilesMatch "^(queue\.jsonl|receiver-queue\.jsonl|receiver-state\.json|receiver\.lock|\.receiver-secret)$">
     Require all denied
 </FilesMatch>
+
+# PWA: manifest must be JSON and fresh; the service worker must never
+# be served stale or browsers keep an old worker and install breaks.
+<FilesMatch "^(manifest\.json|sw\.js)$">
+    <IfModule mod_headers.c>
+        Header set Cache-Control "no-cache"
+        Header set Service-Worker-Allowed "/"
+    </IfModule>
+</FilesMatch>
+<Files "manifest.json">
+    ForceType application/manifest+json
+</Files>

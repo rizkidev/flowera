@@ -714,21 +714,31 @@
     document.getElementById('new-chat-modal').removeAttribute('hidden');
   });
 
-  // PWA Banner
+  // PWA Banner: hidden when already installed as an app or dismissed.
   const pwaBanner = document.getElementById('pwa-banner');
-  if (localStorage.getItem('flowera_pwa_dismissed') === '1') pwaBanner?.setAttribute('hidden', '');
-  document.getElementById('close-pwa-btn')?.addEventListener('click', () => {
+  const hidePwaBanner = (remember) => {
     pwaBanner?.setAttribute('hidden', '');
-    localStorage.setItem('flowera_pwa_dismissed', '1');
+    if (remember) localStorage.setItem('flowera_pwa_dismissed', '1');
+  };
+  if (window.isFloweraPwaInstalled?.() || localStorage.getItem('flowera_pwa_dismissed') === '1') {
+    hidePwaBanner(false);
+  }
+  window.addEventListener('flowera:pwa-installed', () => hidePwaBanner(true));
+  window.addEventListener('flowera:pwa-installable', () => {
+    if (!window.isFloweraPwaInstalled?.()) pwaBanner?.removeAttribute('hidden');
   });
+  document.getElementById('close-pwa-btn')?.addEventListener('click', () => hidePwaBanner(true));
   document.getElementById('pwa-trigger-btn')?.addEventListener('click', () => {
+    if (window.isFloweraPwaInstalled?.()) return;
     pwaBanner?.removeAttribute('hidden');
     localStorage.removeItem('flowera_pwa_dismissed');
   });
   document.getElementById('pwa-install-action')?.addEventListener('click', async () => {
-    await window.installFloweraPwa?.();
-    pwaBanner?.setAttribute('hidden', '');
-    localStorage.setItem('flowera_pwa_dismissed', '1');
+    const outcome = await window.installFloweraPwa?.();
+    // Only remember dismissal when the browser really offered the
+    // prompt; if it was unavailable the user may succeed later.
+    if (outcome === 'accepted' || outcome === 'installed') hidePwaBanner(true);
+    else if (outcome === 'dismissed') hidePwaBanner(true);
   });
 
   window.openMediaViewer = function (type, url, title) {
