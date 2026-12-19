@@ -366,15 +366,13 @@
             @endif
 
             @if($msg->replyTo)
-              <button type="button" data-reply-quote="{{ $msg->replyTo->id }}" title="Lihat pesan asal"
+              <div role="button" tabindex="0" data-reply-quote="{{ $msg->replyTo->id }}" title="Lihat pesan asal"
                       class="block px-gutter-md py-gutter-sm mb-gutter-sm rounded {{ $isMine ? 'bg-black/15 border-l-4 border-white/70' : 'bg-light-surface-container-low dark:bg-dark-surface-container-high border-l-4 border-light-primary' }}">
                 <p class="text-label-md {{ $isMine ? 'text-white' : 'text-light-primary' }}">
                   {{ $msg->replyTo->sender_id === $user->id ? 'Anda' : $msg->replyTo->sender->name }}
                 </p>
-                <p class="text-body-sm {{ $isMine ? 'text-white/80' : 'text-light-on-surface-variant' }} truncate">
-                  {{ $msg->replyTo->body ?? ($msg->replyTo->attachment_name ?? 'Lampiran') }}
-                </p>
-              </button>
+                <p class="text-body-sm {{ $isMine ? 'text-white/80' : 'text-light-on-surface-variant' }} truncate">{!! \App\Services\MessageMentions::linkifyHtml($msg->replyTo->body ?? ($msg->replyTo->attachment_name ?? 'Lampiran')) !!}</p>
+              </div>
             @endif
 
             @if($msg->attachment_path)
@@ -845,9 +843,20 @@
       setReply(Number(replyBtn.dataset.replyBtn), bubble?.dataset.replySender || '', bubble?.dataset.replyText || 'Lampiran');
       return;
     }
+    // A clicked message link opens in a new tab; it must not also
+    // jump to the quoted message.
+    if (e.target.closest('a.flowera-message-link')) return;
     const quote = e.target.closest('[data-reply-quote]');
     if (quote) window.jumpToMessage(Number(quote.dataset.replyQuote));
   }, true);
+  feed?.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const quote = e.target.closest?.('[data-reply-quote]');
+    if (quote && e.target === quote) {
+      e.preventDefault();
+      window.jumpToMessage(Number(quote.dataset.replyQuote));
+    }
+  });
 
   // Clicking a quote jumps to the original message and highlights
   // it briefly. If it is not loaded yet, older pages are fetched
@@ -2101,7 +2110,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         html += `<div class="flex items-center gap-1.5 mb-1"><button type="button" data-user-info-id="${m.sender_id}" title="Info ${escapeHtml(m.sender_name)}" onclick="window.openUserInfo(${m.sender_id})" class="shrink-0 rounded-full cursor-pointer hover:opacity-80 transition-opacity">${avatarHtml(m.sender_avatar_url, m.sender_initials, m.sender_name, 'w-5 h-5 text-[9px]', null, m.sender_id, m.sender_avatar_state)}</button><button type="button" data-private-user-id="${m.sender_id}" title="Chat private dengan ${escapeHtml(m.sender_name)}" onclick="window.openPrivateChat(${m.sender_id})" class="text-label-md text-light-primary text-left cursor-pointer hover:underline">${escapeHtml(m.sender_name)}</button></div>`;
       }
       if (m.reply_to) {
-        html += `<button type="button" data-reply-quote="${m.reply_to.id}" title="Lihat pesan asal" class="block px-gutter-md py-gutter-sm mb-gutter-sm rounded ${m.is_mine ? 'bg-black/15 border-l-4 border-white/70' : 'bg-light-surface-container-low border-l-4 border-light-primary'}"><p class="text-label-md">${escapeHtml(m.reply_to.sender_name)}</p><p class="text-body-sm truncate">${escapeHtml(m.reply_to.body)}</p></button>`;
+        html += `<div role="button" tabindex="0" data-reply-quote="${m.reply_to.id}" title="Lihat pesan asal" class="block px-gutter-md py-gutter-sm mb-gutter-sm rounded ${m.is_mine ? 'bg-black/15 border-l-4 border-white/70' : 'bg-light-surface-container-low border-l-4 border-light-primary'}"><p class="text-label-md">${escapeHtml(m.reply_to.sender_name)}</p><p class="text-body-sm truncate">${linkifyText(m.reply_to.body)}</p></div>`;
       }
       if (m.attachment_url) {
         const attType = m.attachment_type || '';
@@ -2117,7 +2126,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         }
       }
       if (m.body) {
-        html += `<p class="text-body-md text-pretty whitespace-pre-line">${highlightMentions(m)}</p>`;
+        html += `<p class="text-body-md text-pretty whitespace-pre-line break-words [overflow-wrap:anywhere]">${highlightMentions(m)}</p>`;
       }
       let tickHtml = '';
       if (m.is_mine) {
@@ -2156,15 +2165,49 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       return true;
     }
 
+    // Turn http/https URLs in already-escaped HTML into clickable
+    // links via placeholders, so mention highlighting never runs
+    // inside a URL and URLs never land inside a mention span.
+    // Sentence punctuation after a URL stays outside the link.
+    function linkifyEscaped(html, spans) {
+      html = String(html).replace(/[\uE000\uE001]/g, '');
+      return html.replace(/https?:\/\/[^\s<]+/gi, (match) => {
+        let url = match;
+        let trailing = '';
+        while (url) {
+          const last = url.slice(-1);
+          if ('.,;:!?…'.includes(last)) { trailing = last + trailing; url = url.slice(0, -1); continue; }
+          const entity = ['&quot;', '&#39;', '&gt;', '&lt;'].find(en => url.endsWith(en));
+          if (entity) { trailing = entity + trailing; url = url.slice(0, -entity.length); continue; }
+          const pairs = { ')': '(', ']': '[', '}': '{' };
+          if (pairs[last] && url.split(last).length > url.split(pairs[last]).length) {
+            trailing = last + trailing; url = url.slice(0, -1); continue;
+          }
+          break;
+        }
+        if (!/^https?:\/\/[^/\s]+/i.test(url)) return match;
+        const key = '\uE000' + spans.length + '\uE001';
+        spans.push([key, `<a class="flowera-message-link" href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`]);
+        return key + trailing;
+      });
+    }
+
+    function linkifyText(text) {
+      const spans = [];
+      let html = linkifyEscaped(escapeHtml(text || ''), spans);
+      spans.forEach(([key, anchor]) => { html = html.split(key).join(anchor); });
+      return html;
+    }
+
     function highlightMentions(m) {
-      let html = escapeHtml(m.body || '');
+      const spans = [];
+      let html = linkifyEscaped(escapeHtml(m.body || ''), spans);
       const targets = [];
       if (m.mention_all) targets.push({ label: 'all', me: !m.is_mine });
       (m.mentions || []).forEach(t => targets.push({
         label: t.name, me: Number(t.user_id) === {{ $user->id }},
       }));
       targets.sort((a, b) => b.label.length - a.label.length);
-      const spans = [];
       targets.forEach(t => {
         const pattern = new RegExp('(?<![\\w@])@' +
           escapeHtml(t.label).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w])', 'gi');

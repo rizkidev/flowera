@@ -156,14 +156,93 @@ class MessageMentions
     }
 
     /**
-     * Message body as safe HTML with tagged names highlighted.
-     * The stored body stays clean "@Name" text.
+     * Plain text as safe HTML with http/https URLs turned into
+     * clickable links (new tab, noopener). Everything else stays
+     * escaped, so message text can never inject markup.
+     */
+    public static function linkifyHtml(string $text): string
+    {
+        $spans = [];
+        $html = self::linkifyEscaped(e($text), $spans);
+
+        return strtr($html, $spans);
+    }
+
+    /**
+     * Replace URLs in already-escaped HTML with placeholders and
+     * register the anchor markup in $spans. Running this before the
+     * mention pass keeps "@Name" inside a URL from being highlighted
+     * and keeps mention spans out of href attributes.
+     */
+    private static function linkifyEscaped(string $html, array &$spans): string
+    {
+        // Placeholder markers typed by a user must not collide.
+        $html = str_replace(["\u{E000}", "\u{E001}"], '', $html);
+
+        return preg_replace_callback('~https?://[^\s<]+~iu', function (array $m) use (&$spans) {
+            [$url, $trailing] = self::splitTrailingPunctuation($m[0]);
+            if ($url === '' || ! preg_match('~^https?://[^/\s]+~iu', $url)) {
+                return $m[0];
+            }
+            $key = "\u{E000}" . count($spans) . "\u{E001}";
+            $spans[$key] = '<a class="flowera-message-link" href="' . $url
+                . '" target="_blank" rel="noopener noreferrer">' . $url . '</a>';
+
+            return $key . $trailing;
+        }, $html);
+    }
+
+    /**
+     * Split sentence punctuation that is not part of the URL off its
+     * end: "lihat https://example.com/a." links without the dot,
+     * "(https://example.com/a)" without the closing bracket, while
+     * balanced brackets inside the URL are kept.
+     */
+    private static function splitTrailingPunctuation(string $url): array
+    {
+        $trailing = '';
+        while ($url !== '') {
+            $last = mb_substr($url, -1);
+            if (in_array($last, ['.', ',', ';', ':', '!', '?', '…'], true)) {
+                $trailing = $last . $trailing;
+                $url = mb_substr($url, 0, -1);
+                continue;
+            }
+            $matched = false;
+            foreach (['&quot;', '&#039;', '&gt;', '&lt;'] as $entity) {
+                if (str_ends_with($url, $entity)) {
+                    $trailing = $entity . $trailing;
+                    $url = substr($url, 0, -strlen($entity));
+                    $matched = true;
+                    break;
+                }
+            }
+            if ($matched) {
+                continue;
+            }
+            if (($last === ')' && substr_count($url, ')') > substr_count($url, '('))
+                || ($last === ']' && substr_count($url, ']') > substr_count($url, '['))
+                || ($last === '}' && substr_count($url, '}') > substr_count($url, '{'))) {
+                $trailing = $last . $trailing;
+                $url = mb_substr($url, 0, -1);
+                continue;
+            }
+            break;
+        }
+
+        return [$url, $trailing];
+    }
+
+    /**
+     * Message body as safe HTML with tagged names highlighted and
+     * URLs clickable. The stored body stays clean "@Name" text.
      */
     public static function renderHtml(Message $message, ?int $currentUserId = null): string
     {
-        $html = e((string) ($message->body ?? ''));
+        $spans = [];
+        $html = self::linkifyEscaped(e((string) ($message->body ?? '')), $spans);
         if ($html === '' || ! self::ready()) {
-            return $html;
+            return strtr($html, $spans);
         }
 
         $payload = self::payload($message, $currentUserId);
@@ -181,8 +260,8 @@ class MessageMentions
         usort($targets, fn ($a, $b) => mb_strlen($b['label']) <=> mb_strlen($a['label']));
 
         // Placeholder pass so a shorter name never matches inside an
-        // already-highlighted longer one.
-        $spans = [];
+        // already-highlighted longer one (URL placeholders from the
+        // linkify pass above share the same span table).
         foreach ($targets as $target) {
             $pattern = '/(?<![\w@])@' . preg_quote(e($target['label']), '/') . '(?![\w])/iu';
             $html = preg_replace_callback($pattern, function (array $m) use (&$spans, $target) {

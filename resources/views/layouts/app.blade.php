@@ -154,6 +154,12 @@
     #messages-feed [data-message-id].self-start .flowera-reply-arrow { left: .35rem; }
     #messages-feed [data-message-id].flowera-jump-highlight { outline: 3px solid rgba(0,76,177,.55); outline-offset: 2px; transition: outline-color .3s ease; }
     [data-reply-quote] { cursor: pointer; text-align: left; width: 100%; }
+    /* Clickable URLs in message bubbles. Own bubbles keep a light
+       background in both themes, so the dark variant only applies
+       to other people's bubbles. Long URLs wrap inside the bubble. */
+    #messages-feed a.flowera-message-link { color: #004CB1; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; word-break: break-word; cursor: pointer; }
+    #messages-feed a.flowera-message-link:hover { text-decoration-thickness: 2px; }
+    .dark #messages-feed [data-message-id].self-start a.flowera-message-link { color: #B0C6FF; }
     /* Unread chat list styling is driven by data-unread-count itself,
        not only by utility classes, so snapshot/poll/presence updates
        that rewrite classes can never silently un-bold an unread chat. */
