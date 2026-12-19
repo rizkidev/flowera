@@ -354,16 +354,16 @@ class ChatController extends Controller
                 \Illuminate\Validation\Rule::exists('messages', 'id')
                     ->where('conversation_id', $conversation->id)],
             'attachment' => ['nullable', 'file', 'max:10240'],
-            // Multi-media send: up to 20 files in one request, each
+            // Multi-media send: up to 100 files in one request, each
             // becomes its own message (caption/reply on the first).
-            'attachments' => ['nullable', 'array', 'max:20'],
+            'attachments' => ['nullable', 'array', 'max:100'],
             'attachments.*' => ['file', 'max:10240'],
             'client_message_id' => ['nullable', 'string', 'max:128'],
             // WhatsApp album: parallel per-file sends share one
             // album_id; position keeps the picked order.
             'album_id' => ['nullable', 'string', 'max:64'],
             'album_position' => ['nullable', 'integer', 'min:0', 'max:19'],
-            'album_total' => ['nullable', 'integer', 'min:1', 'max:20'],
+            'album_total' => ['nullable', 'integer', 'min:1', 'max:100'],
             'mentioned_user_ids' => ['nullable', 'array', 'max:100'],
             'mentioned_user_ids.*' => ['integer'],
             'mention_all' => ['nullable', 'boolean'],

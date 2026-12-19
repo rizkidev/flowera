@@ -86,10 +86,20 @@ class MultiMediaUploadTest extends TestCase
         $this->assertSame(3, Message::where('conversation_id', $conv->id)
             ->whereNotNull('attachment_path')->count());
 
-        // More than 20 files is rejected.
+        // Exactly 100 files is accepted.
+        $hundred = array_map(
+            fn ($i) => UploadedFile::fake()->image("h{$i}.jpg"),
+            range(1, 100)
+        );
+        $this->actingAs($pakRiza)
+            ->postJson("/chat/{$conv->id}/messages", ['attachments' => $hundred])
+            ->assertOk()
+            ->assertJsonCount(100, 'messages');
+
+        // More than 100 files is rejected.
         $tooMany = array_map(
             fn ($i) => UploadedFile::fake()->image("f{$i}.jpg"),
-            range(1, 21)
+            range(1, 101)
         );
         $this->actingAs($pakRiza)
             ->postJson("/chat/{$conv->id}/messages", ['attachments' => $tooMany])
@@ -131,6 +141,15 @@ class MultiMediaUploadTest extends TestCase
         $this->assertSame('cover.jpg', $messages[1]['attachment_name']);
         $this->assertNull($messages[1]['body']);
 
+        // More than 100 worker files is rejected.
+        $tooMany = array_map(
+            fn ($i) => UploadedFile::fake()->image("w{$i}.jpg"),
+            range(1, 101)
+        );
+        $this->withHeader('Authorization', 'Bearer billy-token')
+            ->post("/api/worker/conversations/{$conv->id}/attachments", ['files' => $tooMany])
+            ->assertUnprocessable();
+
         // No file at all: 422. Bad token: 401.
         $this->withHeader('Authorization', 'Bearer billy-token')
             ->postJson("/api/worker/conversations/{$conv->id}/attachments", [])
@@ -157,7 +176,7 @@ class MultiMediaUploadTest extends TestCase
         $this->assertStringContainsString('id="attachment-preview-grid"', $html);
         $this->assertStringContainsString('onclick="addMoreAttachments()"', $html);
         $this->assertStringContainsString('window.removeAttachmentItem = function', $html);
-        $this->assertStringContainsString('MAX_ATTACHMENT_FILES = 20', $html);
+        $this->assertStringContainsString('MAX_ATTACHMENT_FILES = 100', $html);
         $this->assertStringContainsString('data-upload-bar', $html);
     }
 }

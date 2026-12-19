@@ -1069,7 +1069,7 @@
     if (['mp3', 'ogg', 'wav', 'm4a', 'aac', 'opus'].includes(ext)) return 'audio';
     return 'file';
   }
-  const MAX_ATTACHMENT_FILES = 20;
+  const MAX_ATTACHMENT_FILES = 100;
   function attachmentItems() {
     return window.__floweraAttachmentPreview?.items || [];
   }
@@ -2382,15 +2382,27 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         window.restoreAttachmentPreview?.();
       };
 
-      // All files upload together, not one by one.
-      await Promise.all(jobs.map(async (job) => {
-        if (job.aborted) return;
-        try {
-          await sendJob(job);
-        } catch (err) {
-          if (!job.aborted) failJob(job, err);
+      // Files upload together in one album, with limited
+      // concurrency so shared hosting is not overwhelmed by
+      // up to 100 files at once. Aggregate progress and
+      // per-tile retry are unchanged.
+      const UPLOAD_CONCURRENCY = 4;
+      let nextJobIndex = 0;
+      const uploadWorker = async () => {
+        while (nextJobIndex < jobs.length) {
+          const job = jobs[nextJobIndex++];
+          if (job.aborted) continue;
+          try {
+            await sendJob(job);
+          } catch (err) {
+            if (!job.aborted) failJob(job, err);
+          }
         }
-      }));
+      };
+      await Promise.all(Array.from(
+        { length: Math.min(UPLOAD_CONCURRENCY, jobs.length) },
+        () => uploadWorker()
+      ));
       isSendingMessage = false;
       afterJobs();
     });

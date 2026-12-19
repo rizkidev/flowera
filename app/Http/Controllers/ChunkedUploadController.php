@@ -48,7 +48,7 @@ class ChunkedUploadController extends Controller
             'upload_id' => ['nullable', 'uuid'],
             'album_id' => ['nullable', 'string', 'max:64'],
             'album_position' => ['nullable', 'integer', 'min:0', 'max:19'],
-            'album_total' => ['nullable', 'integer', 'min:1', 'max:20'],
+            'album_total' => ['nullable', 'integer', 'min:1', 'max:100'],
             'reply_to_id' => ['nullable', 'integer',
                 \Illuminate\Validation\Rule::exists('messages', 'id')
                     ->where('conversation_id', $conversation->id)],
@@ -325,9 +325,9 @@ class ChunkedUploadController extends Controller
 
         $request->validate([
             'file' => ['nullable', 'file', 'max:' . (int) (self::MAX_TOTAL_SIZE / 1024)],
-            // Multi-media: up to 20 files in one request (files[]),
+            // Multi-media: up to 100 files in one request (files[]),
             // each becomes its own message, caption/reply on first.
-            'files' => ['nullable', 'array', 'max:20'],
+            'files' => ['nullable', 'array', 'max:100'],
             'files.*' => ['file', 'max:' . (int) (self::MAX_TOTAL_SIZE / 1024)],
             'caption' => ['nullable', 'string', 'max:5000'],
             'mentioned_user_ids' => ['nullable', 'array', 'max:100'],
