@@ -526,7 +526,11 @@
       }
       const composerIsTyping = () => {
         const input = document.getElementById('message-input');
-        return !!input && document.activeElement === input;
+        // A picked-but-unsent attachment preview also blocks the
+        // background re-render, so the media preview cannot vanish
+        // before sending (explicit navigation restores it instead).
+        return (!!input && document.activeElement === input)
+          || !!window.__floweraAttachmentPreview?.file;
       };
 
       function showBootstrapSummary(url) {

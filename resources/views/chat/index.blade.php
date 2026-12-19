@@ -467,9 +467,41 @@
         </footer>
       @else
         <form id="message-form" method="POST" action="{{ route('chat.messages.store', $activeConversation) }}" enctype="multipart/form-data"
-              class="px-gutter-sm lg:px-gutter-xl pt-gutter-sm pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:py-gutter-md bg-light-surface-container-low dark:bg-dark-surface flex items-center gap-gutter-sm relative shrink-0">
+              class="px-gutter-sm lg:px-gutter-xl pt-gutter-sm pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:py-gutter-md bg-light-surface-container-low dark:bg-dark-surface flex flex-col gap-gutter-sm relative shrink-0">
           @csrf
           <input type="hidden" name="reply_to_id" id="reply-to-id" value="">
+
+          <!-- Attachment preview (WhatsApp-style): the picked media is
+               shown large above the composer before sending, with the
+               caption typed in the textarea below it. -->
+          <div id="attachment-preview" hidden class="w-full max-w-xl mx-auto bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant/60 dark:border-dark-outline-variant/60 rounded-2xl shadow-sm overflow-hidden">
+            <div class="flex items-center gap-gutter-sm px-gutter-md py-gutter-sm">
+              <span class="material-symbols-outlined text-[20px] text-light-primary shrink-0">attach_file</span>
+              <div class="flex-1 min-w-0">
+                <p id="attachment-preview-name" class="text-body-sm font-semibold truncate text-light-on-surface dark:text-dark-on-surface"></p>
+                <p id="attachment-preview-size" class="text-label-sm text-light-on-surface-variant"></p>
+              </div>
+              <button type="button" onclick="replaceAttachment()" class="px-gutter-md py-1.5 rounded-full bg-light-surface-container text-light-on-surface text-label-md cursor-pointer hover:bg-light-surface-variant shrink-0">Ganti</button>
+              <button type="button" onclick="clearAttachmentPreview()" aria-label="Hapus lampiran" class="w-8 h-8 rounded-full hover:bg-light-surface-container flex items-center justify-center cursor-pointer shrink-0">
+                <span class="material-symbols-outlined text-[19px]">close</span>
+              </button>
+            </div>
+            <img id="attachment-preview-img" hidden alt="Preview gambar" class="w-full max-h-[38vh] object-contain bg-black/90">
+            <video id="attachment-preview-video" hidden controls playsinline preload="metadata" class="w-full max-h-[38vh] bg-black"></video>
+            <div id="attachment-preview-audio" hidden class="px-gutter-md pb-gutter-md">
+              <audio id="attachment-preview-audio-el" controls preload="metadata" class="w-full"></audio>
+            </div>
+            <div id="attachment-preview-file" hidden class="px-gutter-md pb-gutter-md">
+              <div class="flex items-center gap-gutter-md rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-high px-gutter-md py-gutter-md">
+                <span class="w-11 h-11 rounded-lg bg-light-primary/10 text-light-primary flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-[24px]">description</span>
+                </span>
+                <p class="text-body-sm text-light-on-surface-variant">File siap dikirim. Tulis keterangan di bawah, lalu ketuk tombol kirim.</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-gutter-sm w-full">
 
           <div id="mention-popover" hidden class="absolute bottom-24 lg:bottom-20 left-4 right-4 lg:right-auto lg:w-72 max-h-56 overflow-y-auto bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant rounded-xl shadow-lg p-1.5 z-30"></div>
 
@@ -486,7 +518,6 @@
             </button>
 
             <div class="flex-1 flex flex-col min-w-0">
-              <span id="attachment-badge" hidden class="text-label-sm text-light-primary truncate"></span>
               <textarea id="message-input" name="body" rows="1" autocomplete="off" placeholder="Ketik pesan"
                         class="w-full bg-transparent border-none text-body-md text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant focus:ring-0 p-0 outline-none resize-none max-h-28 overflow-y-auto leading-5"></textarea>
             </div>
@@ -501,6 +532,7 @@
                   class="inline-flex items-center justify-center w-11 h-11 rounded-full bg-light-primary-container text-light-on-primary hover:bg-light-primary transition-colors cursor-pointer shadow-sm shrink-0">
             <span class="material-symbols-outlined text-[21px]">send</span>
           </button>
+          </div>
         </form>
       @endif
     @else
@@ -734,15 +766,132 @@
     document.getElementById('emoji-popover')?.setAttribute('hidden', '');
   }
 
-  function updateAttachmentBadge(input) {
-    const badge = document.getElementById('attachment-badge');
-    if (input.files.length > 0) {
-      badge.textContent = '📎 ' + input.files[0].name;
-      badge.removeAttribute('hidden');
-    } else {
-      badge.setAttribute('hidden', '');
-    }
+  // --- Attachment preview (WhatsApp-style) ---
+  // Picked media must be visible before sending: image shown,
+  // video playable, name + size, Ganti/Hapus buttons, caption in
+  // the textarea below. State lives on window so an SPA re-render
+  // (which replaces #spa-root and re-runs this script) can restore
+  // the preview and re-attach the file instead of losing it.
+  // NOTE: these are called from inline onchange/onclick, so they
+  // must be on window — plain declarations inside this IIFE are
+  // invisible to inline handlers (that is why no badge/preview
+  // ever appeared after picking a file).
+  function formatFileSize(bytes) {
+    if (!bytes && bytes !== 0) return '';
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1).replace('.', ',') + ' KB';
+    if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1).replace('.', ',') + ' MB';
+    return (bytes / (1024 * 1024 * 1024)).toFixed(2).replace('.', ',') + ' GB';
   }
+  function attachmentKind(file) {
+    const type = file.type || '';
+    if (type.startsWith('image/')) return 'image';
+    if (type.startsWith('video/')) return 'video';
+    if (type.startsWith('audio/')) return 'audio';
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif', 'heic', 'heif'].includes(ext)) return 'image';
+    if (['mp4', 'webm', 'mov', 'm4v', 'mkv', 'avi', '3gp'].includes(ext)) return 'video';
+    if (['mp3', 'ogg', 'wav', 'm4a', 'aac', 'opus'].includes(ext)) return 'audio';
+    return 'file';
+  }
+  function renderAttachmentPreview() {
+    const state = window.__floweraAttachmentPreview;
+    const panel = document.getElementById('attachment-preview');
+    if (!panel) return;
+    const img = document.getElementById('attachment-preview-img');
+    const video = document.getElementById('attachment-preview-video');
+    const audioWrap = document.getElementById('attachment-preview-audio');
+    const audioEl = document.getElementById('attachment-preview-audio-el');
+    const fileWrap = document.getElementById('attachment-preview-file');
+    const input = document.getElementById('message-input');
+    [img, video, audioWrap, fileWrap].forEach((el) => el?.setAttribute('hidden', ''));
+    const convId = Number(window.__floweraCurrentConvId || 0);
+    if (!state?.file || (state.convId && convId && state.convId !== convId)) {
+      panel.setAttribute('hidden', '');
+      if (img) img.removeAttribute('src');
+      if (video) { video.pause?.(); video.removeAttribute('src'); video.load?.(); }
+      if (audioEl) { audioEl.pause?.(); audioEl.removeAttribute('src'); }
+      if (input) input.placeholder = 'Ketik pesan';
+      return;
+    }
+    document.getElementById('attachment-preview-name').textContent = state.file.name;
+    document.getElementById('attachment-preview-size').textContent =
+      formatFileSize(state.file.size) + (state.file.type ? ' • ' + state.file.type : '');
+    if (state.kind === 'image' && img) {
+      img.src = state.url;
+      img.removeAttribute('hidden');
+    } else if (state.kind === 'video' && video) {
+      if (video.getAttribute('src') !== state.url) video.src = state.url;
+      video.removeAttribute('hidden');
+    } else if (state.kind === 'audio' && audioWrap && audioEl) {
+      if (audioEl.getAttribute('src') !== state.url) audioEl.src = state.url;
+      audioWrap.removeAttribute('hidden');
+    } else {
+      fileWrap?.removeAttribute('hidden');
+    }
+    panel.removeAttribute('hidden');
+    if (input) input.placeholder = 'Tambah keterangan...';
+  }
+  function setAttachmentPreview(file) {
+    const prev = window.__floweraAttachmentPreview;
+    if (prev?.url) URL.revokeObjectURL(prev.url);
+    if (!file) {
+      window.__floweraAttachmentPreview = null;
+      renderAttachmentPreview();
+      return;
+    }
+    window.__floweraAttachmentPreview = {
+      file,
+      kind: attachmentKind(file),
+      // Local object URL: preview works instantly, also for large
+      // files that will go through chunked upload.
+      url: URL.createObjectURL(file),
+      convId: Number(window.__floweraCurrentConvId || 0),
+    };
+    renderAttachmentPreview();
+  }
+  window.updateAttachmentBadge = function (input) {
+    setAttachmentPreview(input.files?.[0] || null);
+    // Keep the keyboard/caption flow: focus caption without
+    // scrolling the page around.
+    document.getElementById('message-input')?.focus({ preventScroll: true });
+  };
+  window.replaceAttachment = function () {
+    document.getElementById('attachment-input')?.click();
+  };
+  window.clearAttachmentPreview = function () {
+    const input = document.getElementById('attachment-input');
+    if (input) input.value = '';
+    setAttachmentPreview(null);
+    document.getElementById('message-input')?.focus({ preventScroll: true });
+  };
+  // Restore after SPA re-render / returning to this conversation:
+  // re-attach the kept file to the fresh input and show preview.
+  window.restoreAttachmentPreview = function () {
+    const state = window.__floweraAttachmentPreview;
+    const convId = Number(window.__floweraCurrentConvId || 0);
+    if (!state?.file || (state.convId && convId && state.convId !== convId)) {
+      renderAttachmentPreview();
+      return;
+    }
+    const input = document.getElementById('attachment-input');
+    if (input && !input.files?.length) {
+      try {
+        const dt = new DataTransfer();
+        dt.items.add(state.file);
+        input.files = dt.files;
+      } catch (e) {}
+    }
+    renderAttachmentPreview();
+  };
+  window.__floweraFormatFileSize = formatFileSize;
+  // Confirmed send: drop kept file + revoke its object URL.
+  window.__floweraClearAttachmentState = function () { setAttachmentPreview(null); };
+  // Same inline-handler visibility fix for the other composer
+  // helpers referenced from markup.
+  window.clearReply = clearReply;
+  window.insertEmoji = insertEmoji;
+  window.setReply = setReply;
 
   async function toggleStar(messageId, btn) {
     const res = await fetch(`/messages/${messageId}/star`, {
@@ -1120,6 +1269,8 @@
     });
     // Restore any draft left from before a reload / SPA re-render.
     restoreDraft();
+    // Same for a picked-but-unsent attachment preview.
+    window.restoreAttachmentPreview?.();
 
     const mentionPopover = document.getElementById('mention-popover');
     msgInput?.addEventListener('input', () => {
@@ -1326,7 +1477,9 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       clearMentionSelection();
       const attInput = document.getElementById('attachment-input');
       if (attInput) attInput.value = '';
-      document.getElementById('attachment-badge')?.setAttribute('hidden', '');
+      // Preview belongs to its conversation: hidden while away,
+      // restored (file re-attached) when returning to it.
+      window.restoreAttachmentPreview?.();
       restoreDraft(currentConvId);
       roomDropdown?.setAttribute('hidden', '');
 
@@ -1553,6 +1706,8 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         mentioned_user_ids: mentionSelection.ids,
         mention_all: mentionSelection.all,
         attachment_name: hasFile ? document.getElementById('attachment-input').files[0].name : null,
+        attachment_url: hasFile ? (window.__floweraAttachmentPreview?.url || null) : null,
+        attachment_type: hasFile ? (document.getElementById('attachment-input').files[0].type || '') : null,
         time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace(':', '.'),
         status: 'sending',
       };
@@ -1569,7 +1724,11 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       // stays stored until the send is confirmed below.
       msgInput?.focus();
       clearReply();
-      document.getElementById('attachment-badge')?.setAttribute('hidden', '');
+      // Hide the preview while sending; the kept state is cleared
+      // (object URL revoked) only after a confirmed send, and the
+      // preview is restored if the upload fails or is cancelled.
+      document.getElementById('attachment-preview')?.setAttribute('hidden', '');
+      if (msgInput) msgInput.placeholder = 'Ketik pesan';
 
       const CHUNK_THRESHOLD = 10 * 1024 * 1024; // >10 MB: chunked upload
 
@@ -1585,6 +1744,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
           aborted = true;
           abortController.abort();
           tempEl.remove();
+          window.restoreAttachmentPreview?.();
           isSendingMessage = false;
         };
 
@@ -1648,6 +1808,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
           if (!compRes.ok) throw new Error(compData.error || 'Gagal menggabungkan file');
           try { localStorage.removeItem(resumeKey); } catch (e) {}
           tempEl.remove();
+          window.__floweraClearAttachmentState?.();
           clearDraft(sendingConvId);
           if (compData.message) {
             if (appendMessage(compData.message)) lastMsgId = Math.max(lastMsgId, compData.message.id);
@@ -1662,6 +1823,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
             saveDraft(sendingConvId);
             resizeComposer();
           }
+          if (!aborted) window.restoreAttachmentPreview?.();
         } finally {
           isSendingMessage = false;
         }
@@ -1678,6 +1840,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
           if (!res.ok) throw new Error('Send failed');
           const data = await res.json();
           if (data.message) {
+            window.__floweraClearAttachmentState?.();
             clearDraft(sendingConvId);
             tempEl.remove();
             if (appendMessage(data.message)) lastMsgId = Math.max(lastMsgId, data.message.id);
@@ -1703,6 +1866,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
             saveDraft(sendingConvId);
             resizeComposer();
           }
+          window.restoreAttachmentPreview?.();
           const statusEl = tempEl.querySelector('[data-msg-status]');
           if (statusEl) {
             statusEl.innerHTML = `<span class="text-light-error-container text-label-sm flex items-center gap-1 cursor-pointer underline" title="Gagal mengirim">Gagal • Kirim ulang</span>`;
