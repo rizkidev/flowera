@@ -320,6 +320,9 @@ class ChunkedUploadController extends Controller
             'mentioned_user_ids' => ['nullable', 'array', 'max:100'],
             'mentioned_user_ids.*' => ['integer'],
             'mention_all' => ['nullable', 'boolean'],
+            'reply_to_id' => ['nullable', 'integer',
+                \Illuminate\Validation\Rule::exists('messages', 'id')
+                    ->where('conversation_id', $conversation->id)],
         ]);
 
         $file = $request->file('file');
@@ -336,7 +339,7 @@ class ChunkedUploadController extends Controller
             mime_content_type("{$attachDir}/{$randomName}") ?: 'application/octet-stream',
             filesize("{$attachDir}/{$randomName}"),
             $request->input('caption'),
-            null,
+            $request->input('reply_to_id') ? (int) $request->input('reply_to_id') : null,
             true,
             $request->input('mentioned_user_ids'),
             $request->has('mention_all') ? $request->boolean('mention_all') : null,

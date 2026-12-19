@@ -91,6 +91,12 @@ class BootstrapController extends Controller
                     'attachment_url' => $m->attachment_path ? url('/media/' . $m->attachment_path) : null,
                     'attachment_name' => $m->attachment_name,
                     'attachment_type' => $m->attachment_type,
+                    'reply_to_id' => $m->reply_to_id,
+                    'reply_to' => $m->replyTo ? [
+                        'id' => $m->replyTo->id,
+                        'sender_name' => $m->replyTo->sender_id === $user->id ? 'Anda' : $m->replyTo->sender?->name,
+                        'body' => $m->replyTo->body ?? ($m->replyTo->attachment_name ?? 'Lampiran'),
+                    ] : null,
                     'time' => $m->created_at->format('H.i'),
                     ...MessageReceipts::payload($m),
                     ...MessageMentions::payload($m, $user->id),

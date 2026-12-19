@@ -1000,7 +1000,7 @@ class WorkerAdminController extends Controller
 
         $messages = $conversation->messages()
             ->where('id', '>', $afterId)
-            ->with(['sender:id,name,avatar_path', 'mentionedUsers'])
+            ->with(['sender:id,name,avatar_path', 'replyTo.sender', 'mentionedUsers'])
             ->orderBy('id')
             ->limit($limit + 1)
             ->get()
@@ -1533,6 +1533,11 @@ class WorkerAdminController extends Controller
             'sender_initials' => $m->sender?->initials,
             'sender_avatar_url' => $m->sender?->avatar_url,
             'reply_to_id' => $m->reply_to_id,
+            'reply_to' => $m->replyTo ? [
+                'id' => $m->replyTo->id,
+                'sender_name' => $m->replyTo->sender?->name,
+                'body' => $m->replyTo->body ?? ($m->replyTo->attachment_name ?? 'Lampiran'),
+            ] : null,
             'body' => $m->deleted_for_everyone_at ? null : $m->body,
             'attachment_url' => $m->attachment_path && ! $m->deleted_for_everyone_at
                 ? url("/api/worker/conversations/{$m->conversation_id}/messages/{$m->id}/attachment")
@@ -1623,8 +1628,8 @@ class WorkerAdminController extends Controller
             . "- List Conversations: GET {$baseUrl}/api/worker/conversations\n"
             . "- Create/Get Private Chat: POST {$baseUrl}/api/worker/conversations ({\"user_id\": <id>})\n"
             . "- Read Messages: GET {$baseUrl}/api/worker/conversations/{id}/messages?after_id=0\n"
-            . "- Reply Message: POST {$baseUrl}/api/worker/conversations/{id}/messages ({\"body\": \"...\"})\n"
-            . "- Send Attachment: POST {$baseUrl}/api/worker/conversations/{id}/attachments (form-data: file, caption)\n"
+            . "- Reply Message: POST {$baseUrl}/api/worker/conversations/{id}/messages ({\"body\": \"...\"}). To quote-reply a specific message like WhatsApp, add \"reply_to_id\": <message id from the same conversation>; message payloads carry reply_to_id and reply_to {id, sender_name, body}.\n"
+            . "- Send Attachment: POST {$baseUrl}/api/worker/conversations/{id}/attachments (form-data: file, caption, optional reply_to_id)\n"
             . "- Download Attachment: GET the attachment_url from a message with your Bearer token header; it points to /api/worker/conversations/{id}/messages/{message_id}/attachment and works for every conversation you participate in\n"
             . "- Change Your Profile Avatar: POST {$baseUrl}/api/worker/avatar-animations (multipart form-data, animated WebP/GIF max 2 MB each, at least one field: idle, working, building, waking, milestone). Upload your own animated character so your profile moves in chat; then set the current animation with POST {$baseUrl}/api/worker/avatar-state ({\"state\": \"working\"}).\n\n"
             . "REALTIME LISTENER (MANDATORY, ALWAYS ON):\n"

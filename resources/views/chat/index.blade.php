@@ -349,6 +349,8 @@
               $isStarred = $msg->starredBy->contains('id', $user->id);
           @endphp
           <div data-message-id="{{ $msg->id }}"
+               data-reply-sender="{{ $isMine ? 'Anda' : $msg->sender->name }}"
+               data-reply-text="{{ Str::limit($msg->body ?? ($msg->attachment_name ?? 'Lampiran'), 120) }}"
                class="group relative max-w-[85%] lg:max-w-lg rounded-lg px-gutter-lg py-gutter-md shadow-sm {{ $isMine ? 'self-end bg-light-primary-container text-light-on-primary rounded-tr-sm' : 'self-start bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface rounded-tl-sm border border-light-outline-variant/40 dark:border-dark-outline-variant/40' }}">
 @if(!$isMine && $activeConversation->isGroup())
               <div class="flex items-center gap-1.5 mb-1">
@@ -364,14 +366,15 @@
             @endif
 
             @if($msg->replyTo)
-              <div class="px-gutter-md py-gutter-sm mb-gutter-sm rounded {{ $isMine ? 'bg-black/15 border-l-4 border-white/70' : 'bg-light-surface-container-low dark:bg-dark-surface-container-high border-l-4 border-light-primary' }}">
+              <button type="button" data-reply-quote="{{ $msg->replyTo->id }}" title="Lihat pesan asal"
+                      class="block px-gutter-md py-gutter-sm mb-gutter-sm rounded {{ $isMine ? 'bg-black/15 border-l-4 border-white/70' : 'bg-light-surface-container-low dark:bg-dark-surface-container-high border-l-4 border-light-primary' }}">
                 <p class="text-label-md {{ $isMine ? 'text-white' : 'text-light-primary' }}">
                   {{ $msg->replyTo->sender_id === $user->id ? 'Anda' : $msg->replyTo->sender->name }}
                 </p>
                 <p class="text-body-sm {{ $isMine ? 'text-white/80' : 'text-light-on-surface-variant' }} truncate">
                   {{ $msg->replyTo->body ?? ($msg->replyTo->attachment_name ?? 'Lampiran') }}
                 </p>
-              </div>
+              </button>
             @endif
 
             @if($msg->attachment_path)
@@ -748,13 +751,141 @@
     document.getElementById('reply-sender').textContent = sender;
     document.getElementById('reply-text').textContent = text;
     document.getElementById('reply-preview').removeAttribute('hidden');
-    document.getElementById('message-input')?.focus();
+    document.getElementById('message-input')?.focus({ preventScroll: true });
   }
 
   function clearReply() {
     document.getElementById('reply-to-id').value = '';
     document.getElementById('reply-preview').setAttribute('hidden', '');
   }
+
+  // --- Swipe right to reply (WhatsApp-style) + quote jump ---
+  // Dragging a bubble right past the threshold arms reply mode for
+  // that message; the bubble springs back. Works with touch and
+  // mouse. Vertical scrolling is untouched (touch-action: pan-y,
+  // and a mostly-vertical move cancels the drag).
+  let swipeState = null;
+  let suppressNextClick = false;
+  function swipeReset(bubble) {
+    if (!bubble) return;
+    bubble.classList.remove('flowera-swipe-replying');
+    bubble.style.transition = 'transform .18s ease';
+    bubble.style.transform = '';
+    bubble.querySelector('.flowera-reply-arrow')?.remove();
+    setTimeout(() => { bubble.style.transition = ''; }, 200);
+  }
+  feed?.addEventListener('pointerdown', (e) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    if (e.target.closest('button, a, video, audio, input, textarea, select, [data-reply-quote]')) return;
+    const bubble = e.target.closest('[data-message-id]');
+    if (!bubble || !/^\d+$/.test(bubble.dataset.messageId || '')) return;
+    swipeState = {
+      bubble, pointerId: e.pointerId,
+      startX: e.clientX, startY: e.clientY,
+      dx: 0, dragging: false, armed: false, arrow: null,
+    };
+  });
+  feed?.addEventListener('pointermove', (e) => {
+    const st = swipeState;
+    if (!st || e.pointerId !== st.pointerId) return;
+    const dx = e.clientX - st.startX;
+    const dy = e.clientY - st.startY;
+    if (!st.dragging) {
+      if (Math.abs(dy) > 14 && Math.abs(dy) >= Math.abs(dx)) { swipeState = null; return; }
+      if (dx < 10) return;
+      st.dragging = true;
+      st.bubble.classList.add('flowera-swipe-replying');
+      st.bubble.style.transition = 'none';
+      const arrow = document.createElement('span');
+      arrow.className = 'flowera-reply-arrow';
+      arrow.innerHTML = '<span class="material-symbols-outlined">reply</span>';
+      st.bubble.appendChild(arrow);
+      st.arrow = arrow;
+      try { st.bubble.setPointerCapture(e.pointerId); } catch (err) {}
+    }
+    st.dx = Math.max(0, dx);
+    const shift = Math.min(st.dx * 0.55, 72);
+    st.bubble.style.transform = `translateX(${shift}px)`;
+    if (st.arrow) {
+      const p = Math.min(st.dx / 56, 1);
+      st.arrow.style.opacity = String(p);
+      st.arrow.style.transform = `translateY(-50%) scale(${0.7 + 0.3 * p})`;
+    }
+    const armed = st.dx >= 56;
+    if (armed && !st.armed) {
+      st.armed = true;
+      try { navigator.vibrate?.(15); } catch (err) {}
+    } else if (!armed) {
+      st.armed = false;
+    }
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+  function swipeEnd(e) {
+    const st = swipeState;
+    if (!st || (e.pointerId !== undefined && e.pointerId !== st.pointerId)) return;
+    swipeState = null;
+    if (st.dragging && st.armed) {
+      suppressNextClick = true;
+      setTimeout(() => { suppressNextClick = false; }, 350);
+      setReply(
+        Number(st.bubble.dataset.messageId),
+        st.bubble.dataset.replySender || '',
+        st.bubble.dataset.replyText || 'Lampiran'
+      );
+    }
+    swipeReset(st.bubble);
+  }
+  feed?.addEventListener('pointerup', swipeEnd);
+  feed?.addEventListener('pointercancel', swipeEnd);
+  feed?.addEventListener('click', (e) => {
+    if (suppressNextClick) { e.preventDefault(); e.stopPropagation(); suppressNextClick = false; return; }
+    const replyBtn = e.target.closest('[data-reply-btn]');
+    if (replyBtn) {
+      const bubble = replyBtn.closest('[data-message-id]');
+      setReply(Number(replyBtn.dataset.replyBtn), bubble?.dataset.replySender || '', bubble?.dataset.replyText || 'Lampiran');
+      return;
+    }
+    const quote = e.target.closest('[data-reply-quote]');
+    if (quote) window.jumpToMessage(Number(quote.dataset.replyQuote));
+  }, true);
+
+  // Clicking a quote jumps to the original message and highlights
+  // it briefly. If it is not loaded yet, older pages are fetched
+  // (same endpoint as infinite scroll) until it appears.
+  window.jumpToMessage = async function (messageId) {
+    if (!feed || !messageId) return false;
+    let target = feed.querySelector(`[data-message-id="${messageId}"]`);
+    let guard = 0;
+    while (!target && guard++ < 12) {
+      const ids = [...feed.querySelectorAll('[data-message-id]')]
+        .map(el => Number(el.dataset.messageId)).filter(Boolean);
+      if (!ids.length) break;
+      const oldest = Math.min(...ids);
+      if (messageId >= oldest) break;
+      const res = await fetch(`/chat/${window.__floweraCurrentConvId}/messages?before_id=${oldest}&limit=50`, {
+        headers: { 'Accept': 'application/json' },
+      }).catch(() => null);
+      if (!res || !res.ok) break;
+      const data = await res.json().catch(() => null);
+      const older = data?.messages || [];
+      if (!older.length) break;
+      const datePill = feed.firstElementChild;
+      older.forEach((m) => {
+        if (feed.querySelector(`[data-message-id="${m.id}"]`)) return;
+        const el = window.__floweraBuildMessageElement?.(m);
+        if (!el) return;
+        if (datePill && datePill.nextSibling) feed.insertBefore(el, datePill.nextSibling);
+        else feed.appendChild(el);
+      });
+      target = feed.querySelector(`[data-message-id="${messageId}"]`);
+      if (!data.has_more) break;
+    }
+    if (!target) return false;
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    target.classList.add('flowera-jump-highlight');
+    setTimeout(() => target.classList.remove('flowera-jump-highlight'), 1800);
+    return true;
+  };
 
   function insertEmoji(em) {
     const input = document.getElementById('message-input');
@@ -1692,6 +1823,12 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       if (mentionSelection.all) formData.set('mention_all', '1');
       formData.set('client_message_id',
         (window.crypto?.randomUUID ? window.crypto.randomUUID() : 'web-' + Date.now() + '-' + Math.random().toString(36).slice(2)));
+      const replyToIdVal = document.getElementById('reply-to-id')?.value || '';
+      const replyState = replyToIdVal ? {
+        id: Number(replyToIdVal),
+        sender: document.getElementById('reply-sender')?.textContent || '',
+        text: document.getElementById('reply-text')?.textContent || 'Lampiran',
+      } : null;
       const tempId = 'temp-' + Date.now();
       const tempMsg = {
         id: tempId,
@@ -1702,6 +1839,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         sender_avatar_url: @json($user->avatar_url),
         sender_avatar_state: @json($user->avatar_state),
         body: bodyVal || null,
+        reply_to: replyState ? { id: replyState.id, sender_name: replyState.sender, body: replyState.text } : null,
         mentions: mentionSelection.mentions,
         mentioned_user_ids: mentionSelection.ids,
         mention_all: mentionSelection.all,
@@ -1744,6 +1882,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
           aborted = true;
           abortController.abort();
           tempEl.remove();
+          if (replyState) setReply(replyState.id, replyState.sender, replyState.text);
           window.restoreAttachmentPreview?.();
           isSendingMessage = false;
         };
@@ -1765,6 +1904,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
               caption: bodyVal || null,
               mentioned_user_ids: mentionSelection.ids,
               mention_all: mentionSelection.all,
+              reply_to_id: replyState ? replyState.id : null,
               upload_id: savedUploadId || null,
             }),
             signal: abortController.signal,
@@ -1823,7 +1963,10 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
             saveDraft(sendingConvId);
             resizeComposer();
           }
-          if (!aborted) window.restoreAttachmentPreview?.();
+          if (!aborted) {
+            if (replyState && sendingConvId === currentConvId) setReply(replyState.id, replyState.sender, replyState.text);
+            window.restoreAttachmentPreview?.();
+          }
         } finally {
           isSendingMessage = false;
         }
@@ -1866,6 +2009,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
             saveDraft(sendingConvId);
             resizeComposer();
           }
+          if (replyState && sendingConvId === currentConvId) setReply(replyState.id, replyState.sender, replyState.text);
           window.restoreAttachmentPreview?.();
           const statusEl = tempEl.querySelector('[data-msg-status]');
           if (statusEl) {
@@ -1948,6 +2092,8 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
     function buildMessageElement(m) {
       const div = document.createElement('div');
       div.dataset.messageId = m.id;
+      div.dataset.replySender = m.is_mine ? 'Anda' : (m.sender_name || '');
+      div.dataset.replyText = String(m.body || m.attachment_name || 'Lampiran').slice(0, 120);
       div.className = `group relative max-w-[85%] lg:max-w-lg min-w-0 break-words [overflow-wrap:anywhere] rounded-lg px-gutter-lg py-gutter-md shadow-sm ${m.is_mine ? 'self-end bg-light-primary-container text-light-on-primary rounded-tr-sm' : 'self-start bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface rounded-tl-sm border border-light-outline-variant/40'}`;
 
       let html = '';
@@ -1955,7 +2101,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         html += `<div class="flex items-center gap-1.5 mb-1"><button type="button" data-user-info-id="${m.sender_id}" title="Info ${escapeHtml(m.sender_name)}" onclick="window.openUserInfo(${m.sender_id})" class="shrink-0 rounded-full cursor-pointer hover:opacity-80 transition-opacity">${avatarHtml(m.sender_avatar_url, m.sender_initials, m.sender_name, 'w-5 h-5 text-[9px]', null, m.sender_id, m.sender_avatar_state)}</button><button type="button" data-private-user-id="${m.sender_id}" title="Chat private dengan ${escapeHtml(m.sender_name)}" onclick="window.openPrivateChat(${m.sender_id})" class="text-label-md text-light-primary text-left cursor-pointer hover:underline">${escapeHtml(m.sender_name)}</button></div>`;
       }
       if (m.reply_to) {
-        html += `<div class="px-gutter-md py-gutter-sm mb-gutter-sm rounded ${m.is_mine ? 'bg-black/15 border-l-4 border-white/70' : 'bg-light-surface-container-low border-l-4 border-light-primary'}"><p class="text-label-md">${escapeHtml(m.reply_to.sender_name)}</p><p class="text-body-sm truncate">${escapeHtml(m.reply_to.body)}</p></div>`;
+        html += `<button type="button" data-reply-quote="${m.reply_to.id}" title="Lihat pesan asal" class="block px-gutter-md py-gutter-sm mb-gutter-sm rounded ${m.is_mine ? 'bg-black/15 border-l-4 border-white/70' : 'bg-light-surface-container-low border-l-4 border-light-primary'}"><p class="text-label-md">${escapeHtml(m.reply_to.sender_name)}</p><p class="text-body-sm truncate">${escapeHtml(m.reply_to.body)}</p></button>`;
       }
       if (m.attachment_url) {
         const attType = m.attachment_type || '';
@@ -1985,10 +2131,15 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
           tickHtml = `<span data-msg-status data-receipt-state="${state}" class="material-symbols-outlined text-[16px] ${cls}" title="${title}">${icon}</span>`;
         }
       }
-      html += `<div class="flex items-center justify-end gap-1.5 mt-1"><span class="text-body-sm tabular-nums">${m.time}</span>${tickHtml}</div>`;
+      const replyBtn = /^\d+$/.test(String(m.id))
+        ? `<button type="button" data-reply-btn="${m.id}" title="Balas pesan" class="opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"><span class="material-symbols-outlined text-[15px]">reply</span></button>`
+        : '';
+      html += `<div class="flex items-center justify-end gap-1.5 mt-1">${replyBtn}<span class="text-body-sm tabular-nums">${m.time}</span>${tickHtml}</div>`;
       div.innerHTML = html;
       return div;
     }
+
+    window.__floweraBuildMessageElement = buildMessageElement;
 
     function appendMessage(m) {
       if (feed.querySelector(`[data-message-id="${m.id}"]`)) return true;

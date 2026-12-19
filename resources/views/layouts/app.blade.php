@@ -144,6 +144,16 @@
     #messages-feed { overflow-x: hidden; }
     #messages-feed [data-message-id] { max-width: min(85%, 32rem); overflow-wrap: anywhere; word-break: break-word; }
     #messages-feed [data-message-id] img, #messages-feed [data-message-id] video { max-width: 100%; }
+    /* Swipe-right-to-reply (WhatsApp-style): vertical scrolling stays
+       native (pan-y), horizontal drag is handled by pointer events. */
+    #messages-feed [data-message-id] { touch-action: pan-y; }
+    #messages-feed [data-message-id] img { -webkit-user-drag: none; user-select: none; }
+    #messages-feed [data-message-id].flowera-swipe-replying { will-change: transform; }
+    .flowera-reply-arrow { position: absolute; top: 50%; left: -2.1rem; transform: translateY(-50%) scale(.7); width: 1.7rem; height: 1.7rem; border-radius: 9999px; display: flex; align-items: center; justify-content: center; background: #004CB1; color: #fff; opacity: 0; pointer-events: none; box-shadow: 0 2px 8px rgba(0,0,0,.25); z-index: 5; }
+    .flowera-reply-arrow .material-symbols-outlined { font-size: 17px; }
+    #messages-feed [data-message-id].self-start .flowera-reply-arrow { left: .35rem; }
+    #messages-feed [data-message-id].flowera-jump-highlight { outline: 3px solid rgba(0,76,177,.55); outline-offset: 2px; transition: outline-color .3s ease; }
+    [data-reply-quote] { cursor: pointer; text-align: left; width: 100%; }
     /* Unread chat list styling is driven by data-unread-count itself,
        not only by utility classes, so snapshot/poll/presence updates
        that rewrite classes can never silently un-bold an unread chat. */
