@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Events\MessageSent;
 use App\Events\MessagesRead;
 use App\Events\UserTyping;
+use App\Services\MessageAlbum;
 use App\Services\MessageMentions;
 use App\Services\MessageReceipts;
 use App\Models\Conversation;
@@ -358,6 +359,11 @@ class ChatController extends Controller
             'attachments' => ['nullable', 'array', 'max:20'],
             'attachments.*' => ['file', 'max:10240'],
             'client_message_id' => ['nullable', 'string', 'max:128'],
+            // WhatsApp album: parallel per-file sends share one
+            // album_id; position keeps the picked order.
+            'album_id' => ['nullable', 'string', 'max:64'],
+            'album_position' => ['nullable', 'integer', 'min:0', 'max:19'],
+            'album_total' => ['nullable', 'integer', 'min:1', 'max:20'],
             'mentioned_user_ids' => ['nullable', 'array', 'max:100'],
             'mentioned_user_ids.*' => ['integer'],
             'mention_all' => ['nullable', 'boolean'],
@@ -386,9 +392,17 @@ class ChatController extends Controller
             return $this->errorResponse($request, 'Pesan atau lampiran tidak boleh kosong.');
         }
 
-        // Each file is its own message, in order. Caption, reply
-        // quote and mentions ride on the first message only
-        // (WhatsApp-style album caption).
+        // Several files together form one WhatsApp-style album:
+        // sibling messages share album_id and render as a single
+        // grid bubble. Caption, reply quote and mentions ride on
+        // the first message only.
+        $albumId = $data['album_id'] ?? null;
+        if (! $albumId && $files->count() > 1) {
+            $albumId = (string) \Illuminate\Support\Str::uuid();
+        }
+        if ($files->count() <= 1 && empty($data['album_total'])) {
+            $albumId = $files->count() === 1 ? $albumId : null;
+        }
         $formattedMessages = [];
         foreach (($files->isEmpty() ? [null] : $files->all()) as $index => $file) {
             $attachmentData = [];
@@ -411,6 +425,9 @@ class ChatController extends Controller
                     'reply_to_id' => $index === 0 ? ($data['reply_to_id'] ?? null) : null,
                     'client_message_id' => $clientId,
                     'body' => $index === 0 ? (trim((string) ($data['body'] ?? '')) ?: null) : null,
+                    'album_id' => $file ? $albumId : null,
+                    'album_position' => $file && $albumId
+                        ? (int) ($data['album_position'] ?? $index) : null,
                 ], $attachmentData));
             } catch (\Illuminate\Database\QueryException $e) {
                 $existing = Message::existingForClientId($user->id, $clientId);
@@ -420,9 +437,12 @@ class ChatController extends Controller
                 $message = $existing;
             }
 
-            $conversation->participantRecords()
-                ->where('user_id', '!=', $user->id)
-                ->increment('unread_count');
+            // One unread bump per album, not per file.
+            if (! $albumId || (int) ($data['album_position'] ?? $index) === 0) {
+                $conversation->participantRecords()
+                    ->where('user_id', '!=', $user->id)
+                    ->increment('unread_count');
+            }
             MessageMentions::record(
                 $message,
                 $conversation,
@@ -437,11 +457,13 @@ class ChatController extends Controller
                 broadcast(new MessageSent($conversation, $message, $formatted))->toOthers();
             } catch (\Throwable $e) {
             }
-            app()->terminating(function () use ($message, $conversation, $user) {
-                \App\Services\MuseWebhook::messageCreated($message, $conversation, $user);
-                app(\App\Services\WebPushService::class)
-                    ->sendNewMessageNotification($conversation, $message, $user);
-            });
+            if (! $albumId || (int) ($data['album_position'] ?? $index) === 0) {
+                app()->terminating(function () use ($message, $conversation, $user) {
+                    \App\Services\MuseWebhook::messageCreated($message, $conversation, $user);
+                    app(\App\Services\WebPushService::class)
+                        ->sendNewMessageNotification($conversation, $message, $user);
+                });
+            }
         }
         $conversation->update(['last_message_at' => now()]);
         $formatted = $formattedMessages[0];
@@ -768,6 +790,7 @@ class ChatController extends Controller
             'attachment_url' => $m->attachment_path ? url('/media/' . $m->attachment_path) : null,
             'attachment_name' => $m->attachment_name,
             'attachment_type' => $m->attachment_type,
+            ...MessageAlbum::payload($m, fn (Message $s) => url('/media/' . $s->attachment_path)),
             'reply_to' => $m->replyTo ? [
                 'id' => $m->replyTo->id,
                 'sender_id' => $m->replyTo->sender_id,

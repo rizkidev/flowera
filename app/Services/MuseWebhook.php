@@ -81,6 +81,7 @@ class MuseWebhook
                 'attachment_url' => $message->attachment_path ? url("/api/worker/conversations/{$conversation->id}/messages/{$message->id}/attachment") : null,
                 'attachment_name' => $message->attachment_name,
                 'attachment_type' => $message->attachment_type,
+                ...MessageAlbum::payload($message, fn (Message $s) => url("/api/worker/conversations/{$conversation->id}/messages/{$s->id}/attachment")),
                 'reply_to_id' => $message->reply_to_id,
                 'reply_to' => $message->replyTo ? [
                     'id' => $message->replyTo->id,

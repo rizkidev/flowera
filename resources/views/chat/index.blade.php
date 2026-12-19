@@ -343,14 +343,37 @@
           Hari ini
         </div>
 
+        @php $seenAlbums = []; @endphp
         @foreach($messages as $msg)
           @php
               $isMine = $msg->sender_id === $user->id;
               $isStarred = $msg->starredBy->contains('id', $user->id);
+              // WhatsApp album: render siblings once as one grid
+              // bubble; later siblings in the window are skipped.
+              $albumSiblings = ($msg->album_id ?? null)
+                  ? \App\Services\MessageAlbum::siblings($msg)->filter(fn ($m) => $m->attachment_path)->values()
+                  : collect();
+              $isAlbum = $albumSiblings->count() > 1;
+              if ($isAlbum && isset($seenAlbums[$msg->album_id])) {
+                  continue;
+              }
+              if ($isAlbum) {
+                  $seenAlbums[$msg->album_id] = true;
+              }
+              $albumFirst = $isAlbum ? $albumSiblings->first() : $msg;
+              $albumItems = $albumSiblings->map(fn ($m) => [
+                  'id' => $m->id,
+                  'url' => url('/media/' . $m->attachment_path),
+                  'name' => $m->attachment_name,
+                  'type' => $m->attachment_type,
+                  'size' => $m->attachment_size,
+                  'position' => $m->album_position,
+              ]);
           @endphp
           <div data-message-id="{{ $msg->id }}"
+               @if($isAlbum) data-album-id="{{ $msg->album_id }}" data-album-items="{{ json_encode($albumItems) }}" @endif
                data-reply-sender="{{ $isMine ? 'Anda' : $msg->sender->name }}"
-               data-reply-text="{{ Str::limit($msg->body ?? ($msg->attachment_name ?? 'Lampiran'), 120) }}"
+               data-reply-text="{{ Str::limit($albumFirst->body ?? $msg->body ?? ($msg->attachment_name ?? 'Lampiran'), 120) }}"
                class="group relative max-w-[85%] lg:max-w-lg rounded-lg px-gutter-lg py-gutter-md shadow-sm {{ $isMine ? 'self-end bg-light-primary-container text-light-on-primary rounded-tr-sm' : 'self-start bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface rounded-tl-sm border border-light-outline-variant/40 dark:border-dark-outline-variant/40' }}">
 @if(!$isMine && $activeConversation->isGroup())
               <div class="flex items-center gap-1.5 mb-1">
@@ -365,17 +388,48 @@
               </div>
             @endif
 
-            @if($msg->replyTo)
-              <div role="button" tabindex="0" data-reply-quote="{{ $msg->replyTo->id }}" title="Lihat pesan asal"
+            @if($albumFirst->replyTo ?? $msg->replyTo)
+              @php $msgReplyTo = $albumFirst->replyTo ?? $msg->replyTo; @endphp
+              <div role="button" tabindex="0" data-reply-quote="{{ $msgReplyTo->id }}" title="Lihat pesan asal"
                       class="block px-gutter-md py-gutter-sm mb-gutter-sm rounded {{ $isMine ? 'bg-black/15 border-l-4 border-white/70' : 'bg-light-surface-container-low dark:bg-dark-surface-container-high border-l-4 border-light-primary' }}">
                 <p class="text-label-md {{ $isMine ? 'text-white' : 'text-light-primary' }}">
-                  {{ $msg->replyTo->sender_id === $user->id ? 'Anda' : $msg->replyTo->sender->name }}
+                  {{ $msgReplyTo->sender_id === $user->id ? 'Anda' : $msgReplyTo->sender->name }}
                 </p>
-                <p class="text-body-sm {{ $isMine ? 'text-white/80' : 'text-light-on-surface-variant' }} truncate">{!! \App\Services\MessageMentions::linkifyHtml($msg->replyTo->body ?? ($msg->replyTo->attachment_name ?? 'Lampiran')) !!}</p>
+                <p class="text-body-sm {{ $isMine ? 'text-white/80' : 'text-light-on-surface-variant' }} truncate">{!! \App\Services\MessageMentions::linkifyHtml($msgReplyTo->body ?? ($msgReplyTo->attachment_name ?? 'Lampiran')) !!}</p>
               </div>
             @endif
 
-            @if($msg->attachment_path)
+            @if($isAlbum)
+              <div data-album-grid class="mb-2 grid grid-cols-2 gap-1 w-[280px] max-w-full">
+                @foreach($albumItems->take(4) as $tileIndex => $tile)
+                  @php
+                    $tileIsImage = str_starts_with((string) $tile['type'], 'image/');
+                    $tileIsVideo = str_starts_with((string) $tile['type'], 'video/');
+                    $extraCount = $albumItems->count() - 4;
+                  @endphp
+                  <div class="relative aspect-square rounded-lg overflow-hidden bg-black/80 {{ $albumItems->count() === 3 && $tileIndex === 0 ? 'row-span-2 aspect-auto' : '' }}">
+                    @if($tileIsImage || $tileIsVideo)
+                      <button type="button" data-album-tile="{{ $tileIndex }}" class="block w-full h-full cursor-pointer">
+                        @if($tileIsImage)
+                          <img src="{{ $tile['url'] }}" alt="{{ $tile['name'] }}" loading="lazy" class="w-full h-full object-cover">
+                        @else
+                          <video muted playsinline preload="metadata" class="w-full h-full object-cover"><source src="{{ $tile['url'] }}" type="{{ $tile['type'] }}"></video>
+                          <span class="absolute inset-0 flex items-center justify-center text-white"><span class="material-symbols-outlined text-[34px] drop-shadow">play_circle</span></span>
+                        @endif
+                        @if($tileIndex === 3 && $extraCount > 0)
+                          <span class="absolute inset-0 bg-black/55 text-white flex items-center justify-center text-title-lg font-semibold">+{{ $extraCount }}</span>
+                        @endif
+                      </button>
+                    @else
+                      <a href="{{ $tile['url'] }}" download="{{ $tile['name'] }}" class="flex flex-col items-center justify-center gap-1 w-full h-full px-2 text-center {{ $isMine ? 'bg-black/15 text-white' : 'bg-light-surface-container-low text-light-on-surface' }}">
+                        <span class="material-symbols-outlined text-[26px]">description</span>
+                        <span class="text-label-sm truncate w-full">{{ $tile['name'] }}</span>
+                      </a>
+                    @endif
+                  </div>
+                @endforeach
+              </div>
+            @elseif($msg->attachment_path)
               @php
                 $attUrl = url('/media/' . $msg->attachment_path);
                 $attType = (string) $msg->attachment_type;
@@ -412,8 +466,8 @@
               </div>
             @endif
 
-            @if($msg->body)
-              <p class="text-body-md text-pretty whitespace-pre-line break-words [overflow-wrap:anywhere]">{!! \App\Services\MessageMentions::renderHtml($msg, $user->id) !!}</p>
+            @if($albumFirst->body ?? $msg->body)
+              <p class="text-body-md text-pretty whitespace-pre-line break-words [overflow-wrap:anywhere]">{!! \App\Services\MessageMentions::renderHtml($albumFirst, $user->id) !!}</p>
             @endif
 
             <div class="flex items-center justify-end gap-1.5 mt-1">
@@ -636,7 +690,13 @@
       </button>
     </div>
   </div>
-  <img id="media-viewer-img" src="" alt="" class="max-h-[82vh] max-w-full rounded-lg object-contain">
+  <div class="relative w-full max-w-4xl flex items-center justify-center">
+    <button type="button" id="media-viewer-prev" hidden onclick="window.mediaViewerNav(-1)" aria-label="Sebelumnya" class="absolute left-0 z-10 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"><span class="material-symbols-outlined">chevron_left</span></button>
+    <img id="media-viewer-img" src="" alt="" class="max-h-[82vh] max-w-full rounded-lg object-contain">
+    <video id="media-viewer-video" hidden controls playsinline class="max-h-[82vh] max-w-full rounded-lg bg-black"></video>
+    <button type="button" id="media-viewer-next" hidden onclick="window.mediaViewerNav(1)" aria-label="Berikutnya" class="absolute right-0 z-10 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"><span class="material-symbols-outlined">chevron_right</span></button>
+  </div>
+  <p id="media-viewer-counter" hidden class="text-white/80 text-label-md mt-2"></p>
 </div>
 
 <!-- Modal: Simulasi Panggilan -->
@@ -741,14 +801,77 @@
     else if (outcome === 'dismissed') hidePwaBanner(true);
   });
 
-  window.openMediaViewer = function (type, url, title) {
-    if (type !== 'image') return;
-    document.getElementById('media-viewer-img').src = url;
-    document.getElementById('media-viewer-title').textContent = title || 'Foto';
-    document.getElementById('media-viewer-download').href = url;
-    document.getElementById('media-viewer-download').setAttribute('download', title || 'foto');
+  // Media viewer with album navigation: swipe, arrows, keyboard.
+  window.__floweraViewerAlbum = [];
+  window.__floweraViewerIndex = 0;
+  function showViewerItem() {
+    const items = window.__floweraViewerAlbum;
+    const item = items[window.__floweraViewerIndex];
+    if (!item) return;
+    const img = document.getElementById('media-viewer-img');
+    const video = document.getElementById('media-viewer-video');
+    const isVideo = String(item.type || '').startsWith('video/');
+    img.hidden = isVideo;
+    video.hidden = !isVideo;
+    if (isVideo) { video.src = item.url; video.play?.().catch(() => {}); }
+    else { video.pause?.(); video.removeAttribute('src'); img.src = item.url; }
+    document.getElementById('media-viewer-title').textContent = item.name || 'Foto';
+    const dl = document.getElementById('media-viewer-download');
+    dl.href = item.url;
+    dl.setAttribute('download', item.name || 'foto');
+    const multi = items.length > 1;
+    document.getElementById('media-viewer-prev').hidden = !multi;
+    document.getElementById('media-viewer-next').hidden = !multi;
+    const counter = document.getElementById('media-viewer-counter');
+    counter.hidden = !multi;
+    counter.textContent = (window.__floweraViewerIndex + 1) + ' / ' + items.length;
     document.getElementById('media-viewer-modal').removeAttribute('hidden');
+  }
+  window.mediaViewerNav = function (dir) {
+    const items = window.__floweraViewerAlbum;
+    if (!items.length) return;
+    window.__floweraViewerIndex = (window.__floweraViewerIndex + dir + items.length) % items.length;
+    showViewerItem();
   };
+  window.openMediaViewer = function (type, url, title, albumItems, albumIndex) {
+    const items = (albumItems && albumItems.length)
+      ? albumItems.filter((a) => String(a.type || '').startsWith('image/') || String(a.type || '').startsWith('video/'))
+      : [{ url, name: title, type: type === 'video' ? 'video/mp4' : 'image/jpeg' }];
+    if (!items.length) return;
+    window.__floweraViewerAlbum = items;
+    const startUrl = albumItems && albumItems[albumIndex] ? albumItems[albumIndex].url : url;
+    const found = items.findIndex((a) => a.url === startUrl);
+    window.__floweraViewerIndex = found >= 0 ? found : 0;
+    showViewerItem();
+  };
+  document.addEventListener('keydown', (e) => {
+    const modal = document.getElementById('media-viewer-modal');
+    if (!modal || modal.hasAttribute('hidden')) return;
+    if (e.key === 'ArrowLeft') window.mediaViewerNav(-1);
+    if (e.key === 'ArrowRight') window.mediaViewerNav(1);
+    if (e.key === 'Escape') modal.setAttribute('hidden', '');
+  });
+  let viewerTouchX = null;
+  document.getElementById('media-viewer-modal')?.addEventListener('touchstart', (e) => {
+    viewerTouchX = e.changedTouches[0].clientX;
+  }, { passive: true });
+  document.getElementById('media-viewer-modal')?.addEventListener('touchend', (e) => {
+    if (viewerTouchX === null) return;
+    const dx = e.changedTouches[0].clientX - viewerTouchX;
+    viewerTouchX = null;
+    if (Math.abs(dx) > 48) window.mediaViewerNav(dx < 0 ? 1 : -1);
+  }, { passive: true });
+  // Album tile click (server-rendered and JS-built bubbles).
+  document.addEventListener('click', (e) => {
+    const tile = e.target.closest('[data-album-tile]');
+    if (!tile) return;
+    const bubble = tile.closest('[data-album-items]');
+    let items = [];
+    try { items = JSON.parse(bubble?.dataset.albumItems || '[]'); } catch (err) {}
+    const index = Number(tile.dataset.albumTile || 0);
+    const item = items[index];
+    if (item) window.openMediaViewer('image', item.url, item.name, items, index);
+  });
 
   function openCallModal(type, target) {
     document.getElementById('call-title').textContent = type;
@@ -1615,6 +1738,41 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       const sorted = [...(messages || [])].sort((a, b) => a.id - b.id);
       for (const m of sorted) {
         if (!m || !m.id) continue;
+        const albumBubble = m.album_id
+          ? feed.querySelector(`[data-album-id="${CSS.escape(String(m.album_id))}"]`) : null;
+        if (albumBubble && Number(albumBubble.dataset.messageId) !== Number(m.id)) {
+          // Sibling of an album already on screen: refresh its grid
+          // with the full attachment list, never a second bubble.
+          let known = [];
+          try { known = JSON.parse(albumBubble.dataset.albumItems || '[]'); } catch (e) {}
+          const byId = new Map(known.map((a) => [String(a.id), a]));
+          albumItemsOf(m).forEach((a) => byId.set(String(a.id), a));
+          const merged = [...byId.values()].sort((a, b) =>
+            ((a.position ?? 0) - (b.position ?? 0)) || (a.id - b.id));
+          albumBubble.dataset.albumItems = JSON.stringify(merged);
+          const grid = albumBubble.querySelector('[data-album-grid]');
+          if (grid && merged.length > 1) {
+            const tmp = document.createElement('div');
+            tmp.innerHTML = albumGridHtml(merged, albumBubble.classList.contains('self-end'));
+            grid.replaceWith(tmp.firstElementChild);
+          } else if (merged.length > 1) {
+            const tmp = document.createElement('div');
+            tmp.innerHTML = albumGridHtml(merged, albumBubble.classList.contains('self-end'));
+            albumBubble.insertBefore(tmp.firstElementChild, albumBubble.lastElementChild);
+          }
+          // Caption/reply ride on album position 0, which may
+          // arrive after a sibling created the bubble.
+          if (m.body && !albumBubble.querySelector('[data-album-caption]')) {
+            const cap = document.createElement('p');
+            cap.dataset.albumCaption = '1';
+            cap.className = 'text-body-md text-pretty whitespace-pre-line break-words [overflow-wrap:anywhere]';
+            cap.innerHTML = highlightMentions(m);
+            albumBubble.insertBefore(cap, albumBubble.lastElementChild);
+          }
+          lastMsgId = Math.max(lastMsgId, m.id);
+          pendingMessages.get(currentConvId)?.delete(m.id);
+          continue;
+        }
         if (!feed.querySelector(`[data-message-id="${m.id}"]`)) {
           const el = buildMessageElement(m);
           const next = [...feed.querySelectorAll('[data-message-id]')]
@@ -1906,7 +2064,12 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
             if (older.length > 0) {
               oldestMsgId = older[0].id;
               const datePill = feed.firstElementChild;
+              const seenOlderAlbums = new Set(
+                [...feed.querySelectorAll('[data-album-id]')].map((n) => n.dataset.albumId));
               older.forEach((m) => {
+                if (m.album_id && seenOlderAlbums.has(String(m.album_id))) return;
+                if (m.album_id) seenOlderAlbums.add(String(m.album_id));
+                if (feed.querySelector(`[data-message-id="${m.id}"]`)) return;
                 const el = buildMessageElement(m);
                 if (datePill && datePill.nextSibling) {
                   feed.insertBefore(el, datePill.nextSibling);
@@ -1923,10 +2086,10 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
     });
 
     // Optimistic UI Send + Retry on failure.
-    // Multi-media: every picked file is its own message, sent in
-    // order with its own progress; caption/reply/mentions ride on
-    // the first file. One failure never blocks or repeats the rest:
-    // the failed bubble keeps a "Kirim ulang" for that file only.
+    // Multi-media: one WhatsApp album bubble, all files upload in
+    // parallel with aggregate progress; caption/reply/mentions ride
+    // on the first file. A failed tile keeps its own "Kirim ulang"
+    // without repeating the files that already succeeded.
     let isSendingMessage = false;
     msgForm?.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1951,9 +2114,15 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       const actionUrl = msgForm.action;
       const CHUNK_THRESHOLD = 10 * 1024 * 1024; // >10 MB: chunked upload
 
+      const albumId = pickedItems.length > 1
+        ? (window.crypto?.randomUUID ? window.crypto.randomUUID()
+          : 'album-' + Date.now() + '-' + Math.random().toString(36).slice(2))
+        : null;
       const jobs = (pickedItems.length ? pickedItems : [null]).map((item, index) => ({
         item,
         index,
+        pct: 0,
+        message: null,
         file: item?.file || null,
         clientId: (window.crypto?.randomUUID ? window.crypto.randomUUID()
           : 'web-' + Date.now() + '-' + Math.random().toString(36).slice(2)) + '-' + index,
@@ -1964,42 +2133,48 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         progressWrap: null,
       }));
 
-      jobs.forEach((job) => {
-        const tempMsg = {
-          id: 'temp-' + Date.now() + '-' + job.index,
-          is_mine: true,
-          sender_name: @json($user->name),
-          sender_initials: @json($user->initials),
-          sender_id: {{ $user->id }},
-          sender_avatar_url: @json($user->avatar_url),
-          sender_avatar_state: @json($user->avatar_state),
-          body: job.index === 0 ? (bodyVal || null) : null,
-          reply_to: job.index === 0 && replyState
-            ? { id: replyState.id, sender_name: replyState.sender, body: replyState.text } : null,
-          mentions: job.index === 0 ? mentionSelection.mentions : [],
-          mentioned_user_ids: job.index === 0 ? mentionSelection.ids : [],
-          mention_all: job.index === 0 ? mentionSelection.all : false,
-          attachment_name: job.file ? job.file.name : null,
-          attachment_url: job.item ? job.item.url : null,
-          attachment_type: job.file ? (job.file.type || '') : null,
-          time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace(':', '.'),
-          status: 'sending',
+      // One temporary album bubble for every picked file.
+      const tempMsg = {
+        id: 'temp-' + Date.now(),
+        is_mine: true,
+        sender_name: @json($user->name),
+        sender_initials: @json($user->initials),
+        sender_id: {{ $user->id }},
+        sender_avatar_url: @json($user->avatar_url),
+        sender_avatar_state: @json($user->avatar_state),
+        body: bodyVal || null,
+        reply_to: replyState
+          ? { id: replyState.id, sender_name: replyState.sender, body: replyState.text } : null,
+        mentions: mentionSelection.mentions,
+        mentioned_user_ids: mentionSelection.ids,
+        mention_all: mentionSelection.all,
+        album_id: albumId,
+        album_attachments: pickedItems.map((item, i) => ({
+          id: 'temp-' + i, url: item.url, name: item.file.name,
+          type: item.file.type || '', position: i,
+        })),
+        attachment_name: pickedItems[0]?.file.name || null,
+        attachment_url: pickedItems[0]?.url || null,
+        attachment_type: pickedItems[0]?.file.type || null,
+        time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace(':', '.'),
+        status: 'sending',
+      };
+      const tempEl = buildMessageElement(tempMsg);
+      jobs.forEach((job) => { job.tempEl = tempEl; });
+      let albumProgressWrap = null;
+      if (pickedItems.length) {
+        albumProgressWrap = document.createElement('div');
+        albumProgressWrap.className = 'mt-1.5 flex items-center gap-2 text-label-sm';
+        albumProgressWrap.innerHTML = `<div class="flex-1 h-1.5 rounded-full bg-white/25 overflow-hidden"><div data-upload-bar class="h-full bg-white transition-all" style="width:0%"></div></div><span data-upload-pct>0%</span><button type="button" data-upload-cancel class="underline cursor-pointer">Batal</button>`;
+        tempEl.appendChild(albumProgressWrap);
+        albumProgressWrap.querySelector('[data-upload-cancel]').onclick = () => {
+          jobs.forEach((job) => {
+            if (!job.done) { job.aborted = true; job.abortController?.abort(); }
+          });
+          if (!jobs.some((job) => job.done)) tempEl.remove();
         };
-        job.tempEl = buildMessageElement(tempMsg);
-        if (job.file) {
-          const wrap = document.createElement('div');
-          wrap.className = 'mt-1.5 flex items-center gap-2 text-label-sm';
-          wrap.innerHTML = `<div class="flex-1 h-1.5 rounded-full bg-white/25 overflow-hidden"><div data-upload-bar class="h-full bg-white transition-all" style="width:0%"></div></div><span data-upload-pct>Menunggu…</span><button type="button" data-upload-cancel class="underline cursor-pointer">Batal</button>`;
-          job.tempEl.appendChild(wrap);
-          job.progressWrap = wrap;
-          wrap.querySelector('[data-upload-cancel]').onclick = () => {
-            job.aborted = true;
-            job.abortController?.abort();
-            job.tempEl.remove();
-          };
-        }
-        feed.appendChild(job.tempEl);
-      });
+      }
+      feed.appendChild(tempEl);
       scrollFeedToBottom(true);
 
       msgForm.reset();
@@ -2012,46 +2187,78 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       if (msgInput) msgInput.placeholder = 'Ketik pesan';
 
       const setProgress = (job, pct, label) => {
-        if (!job.progressWrap) return;
-        job.progressWrap.querySelector('[data-upload-bar]').style.width = pct + '%';
-        job.progressWrap.querySelector('[data-upload-pct]').textContent = label || (pct + '%');
+        job.pct = pct;
+        if (!albumProgressWrap) return;
+        const total = Math.round(jobs.reduce((sum, j) => sum + (j.done ? 100 : j.pct), 0) / jobs.length);
+        albumProgressWrap.querySelector('[data-upload-bar]').style.width = total + '%';
+        albumProgressWrap.querySelector('[data-upload-pct]').textContent =
+          label && jobs.length === 1 ? label : (total + '%');
       };
-      const finishJob = (job, message) => {
-        job.done = true;
-        job.tempEl.remove();
-        if (job.item) window.__floweraRemoveSentAttachment?.(job.item.id);
-        if (message && appendMessage(message)) {
-          lastMsgId = Math.max(lastMsgId, message.id);
+      const finalizeAlbum = () => {
+        if (!jobs.every((job) => job.done || job.aborted)) return false;
+        const messages = jobs.filter((job) => job.done && job.message)
+          .map((job) => job.message);
+        tempEl.remove();
+        if (sendingConvId === currentConvId && messages.length) {
+          mergeMessages(messages);
+          lastMsgId = Math.max(lastMsgId, ...messages.map((m) => m.id));
+          const last = messages[messages.length - 1];
           const item = document.querySelector(`.chat-list-item[data-conv-id="${sendingConvId}"]`);
           if (item) {
             const prevEl = item.querySelector('[data-last-preview]');
-            if (prevEl) prevEl.textContent = message.body || ('📎 ' + (message.attachment_name || 'Lampiran'));
+            if (prevEl) prevEl.textContent = bodyVal || ('📎 ' + (last.attachment_name || 'Lampiran'));
             const timeEl = item.querySelector('[data-last-time]');
-            if (timeEl) timeEl.textContent = message.time;
-            item.dataset.lastMessageId = message.id;
+            if (timeEl) timeEl.textContent = last.time;
+            item.dataset.lastMessageId = last.id;
             item.dataset.lastSenderId = {{ $user->id }};
             const tick = item.querySelector('[data-list-tick]');
             if (tick) delete tick.dataset.receiptState;
-            window.floweraSetListTick(item, message.receipt_state || 'sent', true);
+            window.floweraSetListTick(item, last.receipt_state || 'sent', true);
             item.parentElement?.prepend(item);
           }
+          scrollFeedToBottom(true);
         }
+        return true;
+      };
+      const finishJob = (job, message) => {
+        job.done = true;
+        job.message = message;
+        job.pct = 100;
+        if (job.item) window.__floweraRemoveSentAttachment?.(job.item.id);
+        const tile = tempEl.querySelector(`[data-album-tile-wrap="temp-${job.index}"]`);
+        tile?.querySelector('[data-tile-failed]')?.remove();
+        setProgress(job, 100);
+        finalizeAlbum();
       };
       const failJob = (job, err) => {
-        const statusEl = job.tempEl.querySelector('[data-msg-status]');
-        if (statusEl) {
-          statusEl.innerHTML = `<span class="text-light-error-container text-label-sm flex items-center gap-1 cursor-pointer underline" title="Gagal mengirim ${job.file ? job.file.name : ''}">Gagal${job.file ? ' ' + job.file.name : ''} • Kirim ulang</span>`;
-          statusEl.onclick = async () => {
-            if (isSendingMessage) return;
-            isSendingMessage = true;
+        setProgress(job, job.pct, 'Gagal');
+        const tile = tempEl.querySelector(`[data-album-tile-wrap="temp-${job.index}"]`);
+        if (tile && !tile.querySelector('[data-tile-failed]')) {
+          const overlay = document.createElement('button');
+          overlay.type = 'button';
+          overlay.dataset.tileFailed = '1';
+          overlay.className = 'absolute inset-0 bg-black/60 text-white text-label-sm flex flex-col items-center justify-center gap-1 cursor-pointer z-10';
+          overlay.innerHTML = '<span class="material-symbols-outlined">error</span>Gagal • Kirim ulang';
+          overlay.onclick = async () => {
+            if (job.retrying) return;
+            job.retrying = true;
             job.aborted = false;
-            statusEl.innerHTML = `<span class="material-symbols-outlined text-[15px] opacity-75">schedule</span>`;
+            overlay.remove();
             try { await sendJob(job); } catch (e2) { failJob(job, e2); }
-            isSendingMessage = false;
+            job.retrying = false;
             afterJobs();
           };
+          tile.appendChild(overlay);
+        } else if (!tile) {
+          const statusEl = tempEl.querySelector('[data-msg-status]');
+          if (statusEl) {
+            statusEl.innerHTML = `<span class="text-light-error-container text-label-sm cursor-pointer underline">Gagal • Kirim ulang</span>`;
+            statusEl.onclick = async () => {
+              try { await sendJob(job); } catch (e2) { failJob(job, e2); }
+              afterJobs();
+            };
+          }
         }
-        setProgress(job, 0, 'Gagal');
       };
 
       const sendDirect = (job) => new Promise((resolve, reject) => {
@@ -2063,6 +2270,11 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
           if (mentionSelection.all) fd.append('mention_all', '1');
         }
         fd.append('client_message_id', job.clientId);
+        if (albumId) {
+          fd.append('album_id', albumId);
+          fd.append('album_position', String(job.index));
+          fd.append('album_total', String(jobs.length));
+        }
         if (job.file) fd.append('attachment', job.file, job.file.name);
         const xhr = new XMLHttpRequest();
         job.abortController = { abort: () => xhr.abort() };
@@ -2104,6 +2316,9 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
             mentioned_user_ids: job.index === 0 ? mentionSelection.ids : [],
             mention_all: job.index === 0 ? mentionSelection.all : false,
             reply_to_id: job.index === 0 && replyState ? replyState.id : null,
+            album_id: albumId,
+            album_position: albumId ? job.index : null,
+            album_total: albumId ? jobs.length : null,
             upload_id: savedUploadId || null,
           }),
           signal,
@@ -2167,14 +2382,15 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         window.restoreAttachmentPreview?.();
       };
 
-      for (const job of jobs) {
-        if (job.aborted) continue;
+      // All files upload together, not one by one.
+      await Promise.all(jobs.map(async (job) => {
+        if (job.aborted) return;
         try {
           await sendJob(job);
         } catch (err) {
           if (!job.aborted) failJob(job, err);
         }
-      }
+      }));
       isSendingMessage = false;
       afterJobs();
     });
@@ -2241,9 +2457,41 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       }
     };
 
+    // WhatsApp album grid: max 4 tiles, last tile shows +N.
+    function albumGridHtml(items, isMine) {
+      const list = items || [];
+      const extra = list.length - 4;
+      const tiles = list.slice(0, 4).map((tile, i) => {
+        const type = String(tile.type || '');
+        const name = escapeHtml(tile.name || 'Lampiran');
+        const span = (list.length === 3 && i === 0) ? 'row-span-2 aspect-auto' : '';
+        let inner = '';
+        if (type.startsWith('image/')) {
+          inner = `<button type="button" data-album-tile="${i}" class="block w-full h-full cursor-pointer"><img src="${tile.url}" alt="${name}" loading="lazy" class="w-full h-full object-cover">${i === 3 && extra > 0 ? `<span class="absolute inset-0 bg-black/55 text-white flex items-center justify-center text-title-lg font-semibold">+${extra}</span>` : ''}</button>`;
+        } else if (type.startsWith('video/')) {
+          inner = `<button type="button" data-album-tile="${i}" class="block w-full h-full cursor-pointer"><video muted playsinline preload="metadata" class="w-full h-full object-cover"><source src="${tile.url}" type="${escapeHtml(type)}"></video><span class="absolute inset-0 flex items-center justify-center text-white"><span class="material-symbols-outlined text-[34px] drop-shadow">play_circle</span></span>${i === 3 && extra > 0 ? `<span class="absolute inset-0 bg-black/55 text-white flex items-center justify-center text-title-lg font-semibold">+${extra}</span>` : ''}</button>`;
+        } else {
+          inner = `<a href="${tile.url}" download="${name}" class="flex flex-col items-center justify-center gap-1 w-full h-full px-2 text-center ${isMine ? 'bg-black/15 text-white' : 'bg-light-surface-container-low text-light-on-surface'}"><span class="material-symbols-outlined text-[26px]">description</span><span class="text-label-sm truncate w-full">${name}</span></a>`;
+        }
+        return `<div class="relative aspect-square rounded-lg overflow-hidden bg-black/80 ${span}" data-album-tile-wrap="${tile.id ?? i}">${inner}</div>`;
+      }).join('');
+      return `<div data-album-grid class="mb-2 grid grid-cols-2 gap-1 w-[280px] max-w-full">${tiles}</div>`;
+    }
+    function albumItemsOf(m) {
+      if (m.album_attachments && m.album_attachments.length) return m.album_attachments;
+      if (m.attachment_url) return [{ id: m.id, url: m.attachment_url, name: m.attachment_name, type: m.attachment_type }];
+      return [];
+    }
+
     function buildMessageElement(m) {
       const div = document.createElement('div');
       div.dataset.messageId = m.id;
+      const albumItems = albumItemsOf(m);
+      const isAlbum = !!m.album_id && albumItems.length > 1;
+      if (m.album_id) {
+        div.dataset.albumId = m.album_id;
+        div.dataset.albumItems = JSON.stringify(albumItems);
+      }
       div.dataset.replySender = m.is_mine ? 'Anda' : (m.sender_name || '');
       div.dataset.replyText = String(m.body || m.attachment_name || 'Lampiran').slice(0, 120);
       div.className = `group relative max-w-[85%] lg:max-w-lg min-w-0 break-words [overflow-wrap:anywhere] rounded-lg px-gutter-lg py-gutter-md shadow-sm ${m.is_mine ? 'self-end bg-light-primary-container text-light-on-primary rounded-tr-sm' : 'self-start bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface rounded-tl-sm border border-light-outline-variant/40'}`;
@@ -2255,7 +2503,9 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       if (m.reply_to) {
         html += `<div role="button" tabindex="0" data-reply-quote="${m.reply_to.id}" title="Lihat pesan asal" class="block px-gutter-md py-gutter-sm mb-gutter-sm rounded ${m.is_mine ? 'bg-black/15 border-l-4 border-white/70' : 'bg-light-surface-container-low border-l-4 border-light-primary'}"><p class="text-label-md">${escapeHtml(m.reply_to.sender_name)}</p><p class="text-body-sm truncate">${linkifyText(m.reply_to.body)}</p></div>`;
       }
-      if (m.attachment_url) {
+      if (isAlbum) {
+        html += albumGridHtml(albumItems, m.is_mine);
+      } else if (m.attachment_url) {
         const attType = m.attachment_type || '';
         const attName = escapeHtml(m.attachment_name || 'Lampiran');
         if (attType.startsWith('image/')) {
@@ -2269,7 +2519,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         }
       }
       if (m.body) {
-        html += `<p class="text-body-md text-pretty whitespace-pre-line break-words [overflow-wrap:anywhere]">${highlightMentions(m)}</p>`;
+        html += `<p data-album-caption class="text-body-md text-pretty whitespace-pre-line break-words [overflow-wrap:anywhere]">${highlightMentions(m)}</p>`;
       }
       let tickHtml = '';
       if (m.is_mine) {

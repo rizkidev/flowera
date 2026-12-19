@@ -20,6 +20,8 @@ class Message extends Model
         'attachment_name',
         'attachment_type',
         'attachment_size',
+        'album_id',
+        'album_position',
         'read_at',
         'delivered_at',
         'deleted_for_everyone_at',

@@ -8,6 +8,7 @@ use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\MuseWorker;
 use App\Models\User;
+use App\Services\MessageAlbum;
 use App\Services\MessageMentions;
 use App\Services\MuseWebhook;
 use App\Services\WebPushService;
@@ -45,6 +46,9 @@ class ChunkedUploadController extends Controller
             'mentioned_user_ids.*' => ['integer'],
             'mention_all' => ['nullable', 'boolean'],
             'upload_id' => ['nullable', 'uuid'],
+            'album_id' => ['nullable', 'string', 'max:64'],
+            'album_position' => ['nullable', 'integer', 'min:0', 'max:19'],
+            'album_total' => ['nullable', 'integer', 'min:1', 'max:20'],
             'reply_to_id' => ['nullable', 'integer',
                 \Illuminate\Validation\Rule::exists('messages', 'id')
                     ->where('conversation_id', $conversation->id)],
@@ -104,6 +108,9 @@ class ChunkedUploadController extends Controller
             'mentioned_user_ids' => $data['mentioned_user_ids'] ?? null,
             'mention_all' => (bool) ($data['mention_all'] ?? false),
             'reply_to_id' => $data['reply_to_id'] ?? null,
+            'album_id' => $data['album_id'] ?? null,
+            'album_position' => $data['album_position'] ?? null,
+            'album_total' => $data['album_total'] ?? null,
             'is_worker' => $isWorker,
             'expires_at' => now()->addHours(24),
         ]);
@@ -267,7 +274,9 @@ class ChunkedUploadController extends Controller
                 $locked->reply_to_id,
                 $isWorker,
                 $locked->mentioned_user_ids,
-                $locked->mention_all ? true : null
+                $locked->mention_all ? true : null,
+                $locked->album_id,
+                $locked->album_position !== null ? (int) $locked->album_position : null
             );
 
             $locked->update([
@@ -327,6 +336,8 @@ class ChunkedUploadController extends Controller
             'reply_to_id' => ['nullable', 'integer',
                 \Illuminate\Validation\Rule::exists('messages', 'id')
                     ->where('conversation_id', $conversation->id)],
+            'album_id' => ['nullable', 'string', 'max:64'],
+            'album_position' => ['nullable', 'integer', 'min:0', 'max:19'],
         ]);
 
         $files = collect($request->file('files') ?: [])
@@ -338,6 +349,9 @@ class ChunkedUploadController extends Controller
 
         $attachDir = storage_path('app/public/attachments');
         File::ensureDirectoryExists($attachDir);
+        // Several files in one request form one WhatsApp album.
+        $albumId = $request->input('album_id')
+            ?: ($files->count() > 1 ? (string) Str::uuid() : null);
         $formattedMessages = [];
         foreach ($files as $index => $file) {
             $randomName = Str::uuid() . '.bin';
@@ -354,12 +368,22 @@ class ChunkedUploadController extends Controller
                 true,
                 $index === 0 ? $request->input('mentioned_user_ids') : null,
                 $index === 0 && $request->has('mention_all') ? $request->boolean('mention_all') : null,
+                $albumId,
+                $albumId ? (int) ($request->input('album_position') ?? $index) : null,
             );
+        }
+
+        if ($albumId) {
+            $first = Message::with(['sender', 'replyTo.sender'])->find($formattedMessages[0]['id']);
+            if ($first) {
+                $formattedMessages[0] = $this->formatMessage($first, true);
+            }
         }
 
         return response()->json([
             'ok' => true,
             'id' => $formattedMessages[0]['id'],
+            'album_id' => $albumId,
             'message' => $formattedMessages[0],
             'messages' => $formattedMessages,
         ], 201);
@@ -376,7 +400,9 @@ class ChunkedUploadController extends Controller
         ?int $replyToId,
         bool $isWorker,
         ?array $mentionedUserIds = null,
-        ?bool $mentionAll = null
+        ?bool $mentionAll = null,
+        ?string $albumId = null,
+        ?int $albumPosition = null
     ): array {
         $message = Message::create([
             'conversation_id' => $conversation->id,
@@ -387,12 +413,17 @@ class ChunkedUploadController extends Controller
             'attachment_name' => $originalName,
             'attachment_type' => $mimeType,
             'attachment_size' => $size,
+            'album_id' => $albumId,
+            'album_position' => $albumId ? $albumPosition : null,
         ]);
 
         $conversation->update(['last_message_at' => now()]);
-        $conversation->participantRecords()
-            ->where('user_id', '!=', $user->id)
-            ->increment('unread_count');
+        // One unread bump per album, not per file.
+        if (! $albumId || (int) $albumPosition === 0) {
+            $conversation->participantRecords()
+                ->where('user_id', '!=', $user->id)
+                ->increment('unread_count');
+        }
 
         // Caption mentions: explicit ids from the composer when
         // sent, otherwise @Name / @all parsed from the caption.
@@ -407,10 +438,12 @@ class ChunkedUploadController extends Controller
         } catch (\Throwable $e) {
         }
 
-        app()->terminating(function () use ($message, $conversation, $user) {
-            MuseWebhook::messageCreated($message, $conversation, $user);
-            app(WebPushService::class)->sendNewMessageNotification($conversation, $message, $user);
-        });
+        if (! $albumId || (int) $albumPosition === 0) {
+            app()->terminating(function () use ($message, $conversation, $user) {
+                MuseWebhook::messageCreated($message, $conversation, $user);
+                app(WebPushService::class)->sendNewMessageNotification($conversation, $message, $user);
+            });
+        }
 
         return $formatted;
     }
@@ -430,6 +463,9 @@ class ChunkedUploadController extends Controller
                 : url('/media/' . $message->attachment_path),
             'attachment_name' => $message->attachment_name,
             'attachment_type' => $message->attachment_type,
+            ...MessageAlbum::payload($message, fn (Message $s) => $isWorker
+                ? url("/api/worker/conversations/{$s->conversation_id}/messages/{$s->id}/attachment")
+                : url('/media/' . $s->attachment_path)),
             'reply_to' => $message->replyTo ? [
                 'id' => $message->replyTo->id,
                 'sender_id' => $message->replyTo->sender_id,

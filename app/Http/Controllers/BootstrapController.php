@@ -7,6 +7,7 @@ use App\Models\Message;
 use App\Models\MuseWorker;
 use App\Models\TokenUsage;
 use App\Models\User;
+use App\Services\MessageAlbum;
 use App\Services\MessageMentions;
 use App\Services\MessageReceipts;
 use Illuminate\Http\JsonResponse;
@@ -91,6 +92,7 @@ class BootstrapController extends Controller
                     'attachment_url' => $m->attachment_path ? url('/media/' . $m->attachment_path) : null,
                     'attachment_name' => $m->attachment_name,
                     'attachment_type' => $m->attachment_type,
+                    ...MessageAlbum::payload($m, fn (Message $s) => url('/media/' . $s->attachment_path)),
                     'reply_to_id' => $m->reply_to_id,
                     'reply_to' => $m->replyTo ? [
                         'id' => $m->replyTo->id,

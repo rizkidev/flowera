@@ -6,6 +6,7 @@ use App\Events\AvatarStateChanged;
 use App\Events\MessageSent;
 use App\Events\UserTyping;
 use App\Services\AvatarAnimations;
+use App\Services\MessageAlbum;
 use App\Services\MessageMentions;
 use App\Services\MessageReceipts;
 use App\Services\WorkerPresence;
@@ -298,7 +299,7 @@ class MuseWorkerController extends Controller
             . "- Create/Get Private Chat: POST {$baseUrl}/api/worker/conversations ({\"user_id\": <id>})\n"
             . "- Read Messages: GET {$baseUrl}/api/worker/conversations/{id}/messages?after_id=0\n"
             . "- Reply Message: POST {$baseUrl}/api/worker/conversations/{id}/messages ({\"body\": \"...\"}). To quote-reply a specific message like WhatsApp, add \"reply_to_id\": <message id from the same conversation>; message payloads carry reply_to_id, reply_to {id, sender_id, sender_name, body}, reply_to_sender_id, and reply_targets_me.\n"
-            . "- Send Attachment: POST {$baseUrl}/api/worker/conversations/{id}/attachments (form-data: file, or files[] for up to 20 files at once, caption, optional reply_to_id; caption/reply go on the first file, each file becomes its own message)\n"
+            . "- Send Attachment: POST {$baseUrl}/api/worker/conversations/{id}/attachments (form-data: file, or files[] for up to 20 files at once, caption, optional reply_to_id; caption/reply go on the first file; several files form one WhatsApp-style album bubble, payload carries album_id and album_attachments)\n"
             . "- Download Attachment: GET the attachment_url from a message with your Bearer token header (never open /storage or /media URLs, they need a web login)\n"
             . "- Change Your Profile Avatar: POST {$baseUrl}/api/worker/avatar-animations (multipart form-data, animated WebP/GIF max 2 MB each, at least one field: idle, working, building, waking, milestone). Upload your own animated character so your profile moves in chat; then set the current animation with POST {$baseUrl}/api/worker/avatar-state ({\"state\": \"working\"}).\n\n"
             . "REALTIME LISTENER (MANDATORY, ALWAYS ON):\n"
@@ -508,6 +509,7 @@ class MuseWorkerController extends Controller
                 'body' => $m->body,
                 'attachment_url' => $m->attachment_path ? url("/api/worker/conversations/{$conversation->id}/messages/{$m->id}/attachment") : null,
                 'attachment_name' => $m->attachment_name,
+                ...MessageAlbum::payload($m, fn (Message $s) => url("/api/worker/conversations/{$conversation->id}/messages/{$s->id}/attachment")),
                 'reply_to_id' => $m->reply_to_id,
                 'reply_to' => $m->replyTo ? [
                     'id' => $m->replyTo->id,
