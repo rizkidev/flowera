@@ -23,6 +23,9 @@ class ChatController extends Controller
     {
         $user = $request->user();
         $filter = $request->query('filter', 'all');
+        if (! in_array($filter, ['all', 'unread', 'favorite', 'group', 'archived'], true)) {
+            $filter = 'all';
+        }
         $search = trim((string) $request->query('search', ''));
 
         $conversationsQuery = $user->conversations()
@@ -34,6 +37,14 @@ class ChatController extends Controller
         // so they stay correct beyond the page limit.
         $allConversations = $conversationsQuery->take(100)->get();
         $archivedCount = $user->conversations()->wherePivot('is_archived', true)->count();
+        // Never trap the user in an empty archive: a stale
+        // ?filter=archived URL (SPA cache / PWA history / accidental
+        // tap on the archive row) with nothing archived showed
+        // "Tidak ada obrolan ditemukan" on every open, so no chat
+        // could be opened or sent from. Fall back to all chats.
+        if ($filter === 'archived' && $archivedCount === 0) {
+            $filter = 'all';
+        }
         $totalUnreadCount = (int) \App\Models\ConversationParticipant::where('user_id', $user->id)->sum('unread_count');
 
         $filteredConversations = $allConversations->filter(function (Conversation $conv) use ($filter, $search, $user) {
@@ -644,13 +655,39 @@ class ChatController extends Controller
     public function pollList(Request $request): JsonResponse
     {
         $user = $request->user();
+        // Respect the list filter the user is looking at, so the
+        // realtime refresh repopulates an empty list with the right
+        // chats instead of mixing archived/non-archived together.
+        $filter = $request->query('filter', 'all');
+        if (! in_array($filter, ['all', 'unread', 'favorite', 'group', 'archived'], true)) {
+            $filter = 'all';
+        }
         $conversations = $user->conversations()
             ->with(['participants', 'latestMessage.sender'])
             ->orderByDesc('last_message_at')
             ->orderByDesc('conversations.updated_at')
             ->take(100)
             ->get()
-            ->filter(fn (Conversation $c) => ! $c->pivot->is_archived)
+            ->filter(function (Conversation $c) use ($filter) {
+                $isArchived = (bool) $c->pivot->is_archived;
+                if ($filter === 'archived') {
+                    return $isArchived;
+                }
+                if ($isArchived) {
+                    return false;
+                }
+                if ($filter === 'unread' && (int) $c->pivot->unread_count === 0) {
+                    return false;
+                }
+                if ($filter === 'favorite' && ! $c->pivot->is_favorite) {
+                    return false;
+                }
+                if ($filter === 'group' && ! $c->isGroup()) {
+                    return false;
+                }
+
+                return true;
+            })
             ->values();
 
         foreach ($conversations as $conv) {

@@ -14,7 +14,7 @@
   @include('partials.nav-rail', ['totalUnreadCount' => $totalUnreadCount, 'hideMobileBottomNav' => $hideMobileBottomNav])
 
   <!-- 2. Left Pane: Chat List -->
-  <section class="{{ $isRoomRoute ? 'hidden lg:flex' : 'flex pb-16 lg:pb-0' }} flex-col border-r border-light-outline-variant/60 dark:border-dark-outline-variant/60 bg-light-surface-container-lowest dark:bg-dark-surface-container-low min-h-screen">
+  <section data-chat-filter="{{ $filter }}" class="{{ $isRoomRoute ? 'hidden lg:flex' : 'flex pb-16 lg:pb-0' }} flex-col border-r border-light-outline-variant/60 dark:border-dark-outline-variant/60 bg-light-surface-container-lowest dark:bg-dark-surface-container-low min-h-screen">
     <!-- Header -->
     <header class="px-gutter-lg pt-gutter-lg pb-gutter-md flex items-center justify-between">
       <div class="flex items-center gap-gutter-sm">
@@ -114,7 +114,9 @@
       @endforeach
     </div>
 
-    <!-- Diarsipkan Row -->
+    <!-- Diarsipkan Row (hidden when nothing is archived, so an
+         accidental tap cannot trap the user in an empty archive) -->
+    @if($archivedCount > 0 || $filter === 'archived')
     <a href="{{ route('chat.index', ['filter' => $filter === 'archived' ? 'all' : 'archived']) }}"
        class="px-gutter-lg py-gutter-md flex items-center justify-between hover:bg-light-surface-container-low/70 dark:hover:bg-dark-surface-container/60 transition-colors border-b border-light-outline-variant/40 {{ $filter === 'archived' ? 'bg-light-surface-container-low dark:bg-dark-surface-container' : '' }}">
       <div class="flex items-center gap-gutter-lg">
@@ -123,9 +125,10 @@
       </div>
       <span class="text-label-md text-light-primary tabular-nums">{{ $archivedCount }}</span>
     </a>
+    @endif
 
     <!-- Chat List Items -->
-    <div class="flex-1 divide-y divide-light-outline-variant/40 dark:divide-dark-outline-variant/40 overflow-y-auto">
+    <div id="chat-list-items" class="flex-1 divide-y divide-light-outline-variant/40 dark:divide-dark-outline-variant/40 overflow-y-auto">
       @forelse($conversations as $conv)
         @php
             $isActive = $activeConversation && $activeConversation->id === $conv->id;
@@ -189,7 +192,7 @@
           </div>
         </a>
       @empty
-        <div class="p-gutter-xl text-center text-body-md text-light-on-surface-variant">
+        <div data-empty-chat-list class="p-gutter-xl text-center text-body-md text-light-on-surface-variant">
           Tidak ada obrolan ditemukan.
         </div>
       @endforelse
@@ -525,6 +528,7 @@
               class="px-gutter-sm lg:px-gutter-xl pt-gutter-sm pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:py-gutter-md bg-light-surface-container-low dark:bg-dark-surface flex flex-col gap-gutter-sm relative shrink-0">
           @csrf
           <input type="hidden" name="reply_to_id" id="reply-to-id" value="">
+          <p id="send-error" hidden role="alert" class="text-body-sm text-light-error dark:text-dark-error px-gutter-sm"></p>
 
           <!-- Attachment preview (WhatsApp-style): the picked media is
                shown large above the composer before sending, with the
@@ -1543,9 +1547,15 @@
   // A private/group conversation created after this page rendered
   // (e.g. a new private chat) has no list item yet. Build one so its
   // unread bold + count badge appear realtime instead of vanishing.
-  function createChatListItem(c) {
-    const list = document.querySelector('.chat-list-item')?.parentElement;
+  function createChatListItem(c, append = false) {
+    // Use the list container itself, not an existing item's parent:
+    // when the server rendered an empty list ("Tidak ada obrolan
+    // ditemukan") there is no item yet, and deriving the container
+    // from one made realtime repopulation impossible without reload.
+    const list = document.getElementById('chat-list-items')
+      || document.querySelector('.chat-list-item')?.parentElement;
     if (!list) return null;
+    list.querySelector('[data-empty-chat-list]')?.remove();
     const a = document.createElement('a');
     a.href = `/chat/${c.id}`;
     a.dataset.convId = c.id;
@@ -1576,19 +1586,24 @@
           <div data-unread-wrap class="flex items-center gap-1 shrink-0"></div>
         </div>
       </div>`;
-    list.prepend(a);
+    if (append) list.appendChild(a); else list.prepend(a);
     return a;
   }
 
   // Real-time Chat List Sync (handles mobile back/bfcache + live updates)
   async function refreshChatList() {
     try {
-      const res = await fetch('{{ route('chat.poll-list') }}', { headers: { 'Accept': 'application/json' } });
+      const currentFilter = document.querySelector('[data-chat-filter]')?.dataset.chatFilter || 'all';
+      const res = await fetch('{{ route('chat.poll-list') }}?filter=' + encodeURIComponent(currentFilter),
+        { headers: { 'Accept': 'application/json' } });
       if (!res.ok) return;
       const data = await res.json();
+      // Bulk-create in server order (newest first) when the list was
+      // rendered empty; a single new chat still prepends on top.
+      const bulkCreate = !document.querySelector('.chat-list-item');
       (data.conversations || []).forEach(c => {
         const item = document.querySelector(`.chat-list-item[data-conv-id="${c.id}"]`)
-          || createChatListItem(c);
+          || createChatListItem(c, bulkCreate);
         if (!item) return;
         const timeEl = item.querySelector('[data-last-time]');
         const prevEl = item.querySelector('[data-last-preview]');
@@ -1615,6 +1630,9 @@
   }
 
   window.floweraRefreshChatList = refreshChatList;
+  // An empty rendered list must heal itself immediately, not wait
+  // for Pusher or a manual reload.
+  if (!document.querySelector('.chat-list-item')) refreshChatList();
   window.addEventListener('pageshow', (e) => {
     if (e.persisted) refreshChatList();
   });
@@ -2137,8 +2155,13 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       e.preventDefault();
       if (isSendingMessage) return;
 
+      document.getElementById('send-error')?.setAttribute('hidden', '');
       const bodyVal = (msgInput?.value || '').trim();
-      const pickedItems = window.__floweraAttachmentItems
+      // Only attachments picked in THIS conversation ride along; a
+      // stale preview from another chat must never block a text send.
+      const attachmentState = window.__floweraAttachmentPreview;
+      const pickedItems = (window.__floweraAttachmentItems
+        && (!attachmentState?.convId || Number(attachmentState.convId) === Number(currentConvId)))
         ? window.__floweraAttachmentItems().slice() : [];
       if (!bodyVal && !pickedItems.length) return;
 
@@ -2201,7 +2224,21 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace(':', '.'),
         status: 'sending',
       };
-      const tempEl = buildMessageElement(tempMsg);
+      let tempEl;
+      try {
+        tempEl = buildMessageElement(tempMsg);
+      } catch (err) {
+        // Never leave the composer locked or the text lost because
+        // the optimistic bubble failed to render.
+        isSendingMessage = false;
+        const errEl = document.getElementById('send-error');
+        if (errEl) {
+          errEl.textContent = 'Pesan belum terkirim: ' + (err?.message || 'terjadi kesalahan') + '. Teks Anda tetap tersimpan, coba kirim lagi.';
+          errEl.removeAttribute('hidden');
+        }
+        saveDraft(currentConvId);
+        return;
+      }
       jobs.forEach((job) => { job.tempEl = tempEl; });
       let albumProgressWrap = null;
       if (pickedItems.length) {
@@ -2508,12 +2545,22 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
           }
         }
       };
-      await Promise.all(Array.from(
-        { length: Math.min(UPLOAD_CONCURRENCY, jobs.length) },
-        () => uploadWorker()
-      ));
-      isSendingMessage = false;
-      afterJobs();
+      try {
+        await Promise.all(Array.from(
+          { length: Math.min(UPLOAD_CONCURRENCY, jobs.length) },
+          () => uploadWorker()
+        ));
+      } catch (err) {
+        const errEl = document.getElementById('send-error');
+        if (errEl) {
+          errEl.textContent = 'Pesan belum terkirim: ' + (err?.message || 'terjadi kesalahan') + '. Teks Anda tetap tersimpan, coba kirim lagi.';
+          errEl.removeAttribute('hidden');
+        }
+      } finally {
+        // The send lock must always release, whatever happened above.
+        isSendingMessage = false;
+        afterJobs();
+      }
     });
 
     // Avatar <img> over initials; onerror removes the img so the
