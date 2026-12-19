@@ -419,6 +419,7 @@ class ChunkedUploadController extends Controller
             'attachment_type' => $message->attachment_type,
             'reply_to' => $message->replyTo ? [
                 'id' => $message->replyTo->id,
+                'sender_id' => $message->replyTo->sender_id,
                 'sender_name' => $message->replyTo->sender?->name,
                 'body' => $message->replyTo->body ?? ($message->replyTo->attachment_name ?? 'Lampiran'),
             ] : null,

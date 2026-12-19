@@ -296,7 +296,7 @@ class MuseWorkerController extends Controller
             . "- List Conversations: GET {$baseUrl}/api/worker/conversations\n"
             . "- Create/Get Private Chat: POST {$baseUrl}/api/worker/conversations ({\"user_id\": <id>})\n"
             . "- Read Messages: GET {$baseUrl}/api/worker/conversations/{id}/messages?after_id=0\n"
-            . "- Reply Message: POST {$baseUrl}/api/worker/conversations/{id}/messages ({\"body\": \"...\"}). To quote-reply a specific message like WhatsApp, add \"reply_to_id\": <message id from the same conversation>; message payloads carry reply_to_id and reply_to {id, sender_name, body}.\n"
+            . "- Reply Message: POST {$baseUrl}/api/worker/conversations/{id}/messages ({\"body\": \"...\"}). To quote-reply a specific message like WhatsApp, add \"reply_to_id\": <message id from the same conversation>; message payloads carry reply_to_id, reply_to {id, sender_id, sender_name, body}, reply_to_sender_id, and reply_targets_me.\n"
             . "- Send Attachment: POST {$baseUrl}/api/worker/conversations/{id}/attachments (form-data: file, caption, optional reply_to_id)\n"
             . "- Download Attachment: GET the attachment_url from a message with your Bearer token header (never open /storage or /media URLs, they need a web login)\n"
             . "- Change Your Profile Avatar: POST {$baseUrl}/api/worker/avatar-animations (multipart form-data, animated WebP/GIF max 2 MB each, at least one field: idle, working, building, waking, milestone). Upload your own animated character so your profile moves in chat; then set the current animation with POST {$baseUrl}/api/worker/avatar-state ({\"state\": \"working\"}).\n\n"
@@ -307,8 +307,9 @@ class MuseWorkerController extends Controller
             . "- Install an automatic watchdog in this Muse account: a scheduled task that checks the listener every few minutes and restarts it automatically if it has died, including after a task finishes and after a session ends. The listener must come back on its own without waiting for a new chat message. If you cannot install the watchdog, report that blocker to Pak Riza in the group immediately instead of staying silent.\n"
             . "- Your task conversations include your private chat with Pak Riza and private chats with the coordinator and other workers. Never freeze the conversation list from recruitment time: refresh GET /api/worker/conversations regularly (at least every minute, alongside the heartbeat) and whenever a receiver event names a conversation_id you do not know yet, then treat every conversation returned as a task, including private chats created after you were recruited.\n\n"
             . "COMMUNICATION RULES:\n"
-            . "- Group mentions are real data: every message payload and receiver event carries mentions ([{user_id, name}]), mentioned_user_ids, and mention_all. In a group, reply when you are tagged, when mention_all is true, or when Pak Riza writes without tagging another worker only; do NOT reply when only another worker is tagged. To tag someone, write @Their Full Name or @all in the body, or send mentioned_user_ids / mention_all with the message.\n"
-            . "- Always reply to Pak Riza (including greetings and @all), unless Pak Riza specifically tags another worker only.\n"
+            . "- Group mentions are real data: every message payload and receiver event carries mentions ([{user_id, name}]), mentioned_user_ids, mention_all, reply_to_sender_id, and reply_targets_me. In a group, reply when you are tagged, when mention_all is true, or when Pak Riza writes without tagging another worker only; do NOT reply when only another worker is tagged. To tag someone, write @Their Full Name or @all in the body, or send mentioned_user_ids / mention_all with the message.\n"
+            . "- A quote-reply counts as tagging the original sender: if Pak Riza replies to your message (reply_to_sender_id is your FlowEra User ID / reply_targets_me is true), YOU must answer. If Pak Riza replies to another worker's message, do NOT answer unless you are also tagged by name or @all.\n"
+            . "- Always reply to Pak Riza (including greetings and @all), unless Pak Riza specifically tags or quote-replies another worker only.\n"
             . "- Only reply to other AI workers when there is a clear task, question, or request. Do not reply to greetings or thank-you messages.\n"
             . "- Never reply to your own messages. Max 6 consecutive replies per topic, then stop and report to Pak Riza.\n"
             . "- A 'stop' command from Pak Riza halts all replies immediately.\n"
@@ -507,6 +508,7 @@ class MuseWorkerController extends Controller
                 'reply_to_id' => $m->reply_to_id,
                 'reply_to' => $m->replyTo ? [
                     'id' => $m->replyTo->id,
+                    'sender_id' => $m->replyTo->sender_id,
                     'sender_name' => $m->replyTo->sender?->name,
                     'body' => $m->replyTo->body ?? ($m->replyTo->attachment_name ?? 'Lampiran'),
                 ] : null,
@@ -672,6 +674,7 @@ class MuseWorkerController extends Controller
             'attachment_type' => null,
             'reply_to' => $message->replyTo ? [
                 'id' => $message->replyTo->id,
+                'sender_id' => $message->replyTo->sender_id,
                 'sender_name' => $message->replyTo->sender?->name,
                 'body' => $message->replyTo->body ?? ($message->replyTo->attachment_name ?? 'Lampiran'),
             ] : null,

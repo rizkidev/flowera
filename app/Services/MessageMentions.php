@@ -75,6 +75,15 @@ class MessageMentions
             $ids = array_merge($ids, $participantIds);
         }
 
+        // A quote-reply in a group tags the original sender, even
+        // when the body has no @Name. This is what stops every
+        // worker answering a reply meant for one worker: Pak Riza
+        // replying to Billy must be Billy's task, not Alan's.
+        $replyToSenderId = self::replyToSenderId($message);
+        if ($replyToSenderId !== null && in_array($replyToSenderId, $participantIds, true)) {
+            $ids[] = $replyToSenderId;
+        }
+
         // The sender tagging themselves is not a mention.
         $ids = array_values(array_unique(array_filter(
             $ids,
@@ -118,13 +127,31 @@ class MessageMentions
                 ->all();
         }
 
+        $replyToSenderId = self::replyToSenderId($message);
+        $replyToSenderName = self::replyToSenderName($message);
+
+        // Keep payloads consistent even for reply messages created
+        // before reply-as-tag recording existed: in a group, the
+        // original sender is a mentioned user.
+        if ($replyToSenderId !== null
+            && $replyToSenderId !== (int) $message->sender_id
+            && self::isGroupMessage($message)
+            && ! in_array($replyToSenderId, array_column($mentions, 'user_id'), true)) {
+            $mentions[] = ['user_id' => $replyToSenderId, 'name' => $replyToSenderName];
+        }
+
         $ids = array_column($mentions, 'user_id');
+        $replyTargetsMe = $currentUserId !== null && $replyToSenderId === $currentUserId;
 
         return [
             'mentions' => $mentions,
             'mentioned_user_ids' => $ids,
             'mention_all' => (bool) ($message->mention_all ?? false),
-            'mentions_me' => $currentUserId !== null && in_array($currentUserId, $ids, true),
+            'mentions_me' => $currentUserId !== null
+                && (in_array($currentUserId, $ids, true) || $replyTargetsMe),
+            'reply_to_sender_id' => $replyToSenderId,
+            'reply_to_sender_name' => $replyToSenderName,
+            'reply_targets_me' => $replyTargetsMe,
         ];
     }
 
@@ -181,6 +208,42 @@ class MessageMentions
         $conversation->participantRecords()
             ->where('user_id', $userId)
             ->update(['mention_unread_count' => 0]);
+    }
+
+    private static function replyToSenderId(Message $message): ?int
+    {
+        if (! $message->reply_to_id) {
+            return null;
+        }
+        if ($message->relationLoaded('replyTo')) {
+            return $message->replyTo ? (int) $message->replyTo->sender_id : null;
+        }
+        $senderId = Message::whereKey($message->reply_to_id)->value('sender_id');
+
+        return $senderId !== null ? (int) $senderId : null;
+    }
+
+    private static function replyToSenderName(Message $message): ?string
+    {
+        if (! $message->reply_to_id) {
+            return null;
+        }
+        if ($message->relationLoaded('replyTo')) {
+            return $message->replyTo?->sender?->name;
+        }
+        $original = Message::with('sender:id,name')->find($message->reply_to_id);
+
+        return $original?->sender?->name;
+    }
+
+    private static function isGroupMessage(Message $message): bool
+    {
+        if ($message->relationLoaded('conversation')) {
+            return (bool) $message->conversation?->isGroup();
+        }
+        $conversation = Conversation::find($message->conversation_id);
+
+        return (bool) $conversation?->isGroup();
     }
 
     private static function ready(): bool

@@ -75,6 +75,9 @@ class RecruitmentApiKeyDisplayTest extends TestCase
         $this->assertStringContainsString('heartbeat every 60 seconds', $prompt);
         $this->assertStringContainsString('Never stop it because the chat is quiet', $prompt);
         $this->assertStringContainsString('without waiting for a new chat message', $prompt);
+        $this->assertStringContainsString('quote-reply counts as tagging the original sender', $prompt);
+        $this->assertStringContainsString('reply_targets_me', $prompt);
+        $this->assertStringContainsString("replies to another worker's message, do NOT answer", $prompt);
 
         // Session persistence hook is present so the panel survives
         // navigating away and back within the same session.

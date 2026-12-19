@@ -94,6 +94,7 @@ class BootstrapController extends Controller
                     'reply_to_id' => $m->reply_to_id,
                     'reply_to' => $m->replyTo ? [
                         'id' => $m->replyTo->id,
+                        'sender_id' => $m->replyTo->sender_id,
                         'sender_name' => $m->replyTo->sender_id === $user->id ? 'Anda' : $m->replyTo->sender?->name,
                         'body' => $m->replyTo->body ?? ($m->replyTo->attachment_name ?? 'Lampiran'),
                     ] : null,

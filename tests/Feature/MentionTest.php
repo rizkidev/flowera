@@ -142,6 +142,47 @@ class MentionTest extends TestCase
             ->assertJsonPath('messages.0.mentions.0.name', 'Alan Content Creator');
     }
 
+    public function test_group_quote_reply_tags_original_sender_only(): void
+    {
+        [$pakRiza, $anto, $alan, $outsider, $worker, $group] = $this->makeGroup();
+        $original = Message::create([
+            'conversation_id' => $group->id, 'sender_id' => $alan->id,
+            'body' => 'draft video selesai',
+        ]);
+
+        // Pak Riza quote-replies Alan without writing @Alan: Alan is
+        // the tagged worker, Anto is not.
+        $this->actingAs($pakRiza)
+            ->postJson("/chat/{$group->id}/messages", [
+                'body' => 'revisi bagian akhir ya',
+                'reply_to_id' => $original->id,
+            ])
+            ->assertOk()
+            ->assertJsonPath('message.mentioned_user_ids', [$alan->id])
+            ->assertJsonPath('message.reply_to_sender_id', $alan->id)
+            ->assertJsonPath('message.reply_to.sender_id', $alan->id)
+            ->assertJsonPath('message.reply_targets_me', false);
+
+        $reply = Message::where('reply_to_id', $original->id)->firstOrFail();
+        $this->assertDatabaseHas('message_mentions', [
+            'message_id' => $reply->id, 'user_id' => $alan->id,
+        ]);
+        $this->assertDatabaseMissing('message_mentions', [
+            'message_id' => $reply->id, 'user_id' => $anto->id,
+        ]);
+        $this->assertSame(1, $this->mentionCount($alan, $group));
+        $this->assertSame(0, $this->mentionCount($anto, $group));
+
+        // Anto's worker payload says clearly: not for me.
+        $this->withHeader('Authorization', 'Bearer test-mention-token')
+            ->getJson("/api/worker/conversations/{$group->id}/messages?after_id={$original->id}")
+            ->assertOk()
+            ->assertJsonPath('messages.0.mentioned_user_ids', [$alan->id])
+            ->assertJsonPath('messages.0.mentions_me', false)
+            ->assertJsonPath('messages.0.reply_to_sender_id', $alan->id)
+            ->assertJsonPath('messages.0.reply_targets_me', false);
+    }
+
     public function test_private_chat_mentions_are_not_recorded(): void
     {
         [$pakRiza, $anto] = $this->makeGroup();
