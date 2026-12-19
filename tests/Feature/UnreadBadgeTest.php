@@ -142,6 +142,60 @@ class UnreadBadgeTest extends TestCase
             ->assertJsonPath('messages.1.body', 'Pesan kedua');
     }
 
+    public function test_private_unread_survives_room_prefetch_and_poll_list_reports_count(): void
+    {
+        [$pakRiza, $anto, $worker, $conversation, $token] = $this->makeUsersAndWorker();
+
+        foreach (['Private satu', 'Private dua'] as $body) {
+            $this->withHeader('Authorization', "Bearer {$token}")
+                ->postJson("/api/worker/conversations/{$conversation->id}/messages", ['body' => $body])
+                ->assertStatus(201);
+        }
+        $this->assertSame(2, $this->unreadFor($pakRiza, $conversation));
+
+        // Background prefetch of the room page (hover/touch/SPA idle)
+        // must not mark the private chat read before it is opened.
+        $this->actingAs($pakRiza)
+            ->withHeader('X-Flowera-Prefetch', '1')
+            ->get("/chat/{$conversation->id}")
+            ->assertOk();
+        $this->assertSame(2, $this->unreadFor($pakRiza, $conversation));
+
+        $this->actingAs($pakRiza)
+            ->get("/chat/{$conversation->id}?peek=1")
+            ->assertOk();
+        $this->assertSame(2, $this->unreadFor($pakRiza, $conversation));
+
+        // Poll-list (realtime fallback / new private item creation)
+        // reports the exact count plus private flag for the badge.
+        $this->actingAs($pakRiza)
+            ->getJson('/chat/poll-list')
+            ->assertOk()
+            ->assertJsonPath('conversations.0.id', $conversation->id)
+            ->assertJsonPath('conversations.0.unread_count', 2)
+            ->assertJsonPath('conversations.0.is_group', false);
+        $this->assertSame(2, $this->unreadFor($pakRiza, $conversation));
+
+        // List page shows bold + numeric badge for the private chat,
+        // and the JS wiring that keeps it realtime is present.
+        $this->actingAs($pakRiza)
+            ->get('/chat')
+            ->assertOk()
+            ->assertSee('data-unread-count="2"', false)
+            ->assertSee('data-unread-badge', false)
+            ->assertSee('createChatListItem', false)
+            ->assertSee('floweraRefreshChatList', false)
+            ->assertSee('__floweraSeenUnreadAlbums', false)
+            ->assertSee('X-Flowera-Prefetch', false);
+        $this->assertSame(2, $this->unreadFor($pakRiza, $conversation));
+
+        // Only really opening the room clears it.
+        $this->actingAs($pakRiza)
+            ->get("/chat/{$conversation->id}")
+            ->assertOk();
+        $this->assertSame(0, $this->unreadFor($pakRiza, $conversation));
+    }
+
     public function test_visible_poll_clears_unread(): void
     {
         [$pakRiza, $anto, $worker, $conversation, $token] = $this->makeUsersAndWorker();

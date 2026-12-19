@@ -95,7 +95,14 @@ class ChatController extends Controller
             // opened this conversation. On the list route (/chat) the
             // first conversation is merely previewed in the desktop
             // pane / hidden on mobile, so its unread badge must stay.
-            if ($conversation !== null && $activeParticipant && $activeParticipant->unread_count > 0) {
+            // A background prefetch of the room page (hover/touch/SPA
+            // idle prefetch) is not the user opening the chat: it must
+            // never clear the private/group unread badge or bold text.
+            $isPrefetch = $request->boolean('peek')
+                || $request->headers->has('X-Flowera-Prefetch')
+                || str_contains(strtolower((string) $request->header('Sec-Purpose', '')), 'prefetch')
+                || str_contains(strtolower((string) $request->header('Purpose', '')), 'prefetch');
+            if ($conversation !== null && ! $isPrefetch && $activeParticipant && $activeParticipant->unread_count > 0) {
                 MessageReceipts::markRead($activeConversation, $user);
                 // Keep the already-loaded list item + nav total in sync.
                 foreach ($filteredConversations as $listedConv) {
@@ -681,6 +688,8 @@ class ChatController extends Controller
                     'last_receipt_state' => $lastMsg ? MessageReceipts::state($lastMsg) : null,
                     'unread_count' => (int) $conv->pivot->unread_count,
                     'mention_unread_count' => (int) ($conv->pivot->mention_unread_count ?? 0),
+                    'is_group' => $conv->isGroup(),
+                    'is_muted' => (bool) $conv->pivot->is_muted,
                 ];
             }),
         ]);

@@ -44,6 +44,8 @@ class MessageSent implements ShouldBroadcastNow
                 'mentioned_user_ids' => $formattedMessage['mentioned_user_ids'] ?? [],
                 'mention_all' => (bool) ($formattedMessage['mention_all'] ?? false),
                 'reply_to_sender_id' => $formattedMessage['reply_to_sender_id'] ?? null,
+                'album_id' => $formattedMessage['album_id'] ?? null,
+                'album_position' => $formattedMessage['album_position'] ?? null,
             ],
         ];
     }

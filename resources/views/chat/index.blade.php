@@ -1540,6 +1540,46 @@
     if (state) window.floweraApplyTyping({ conversation_id: conversationId, user_id: -1, typing: false });
   };
 
+  // A private/group conversation created after this page rendered
+  // (e.g. a new private chat) has no list item yet. Build one so its
+  // unread bold + count badge appear realtime instead of vanishing.
+  function createChatListItem(c) {
+    const list = document.querySelector('.chat-list-item')?.parentElement;
+    if (!list) return null;
+    const a = document.createElement('a');
+    a.href = `/chat/${c.id}`;
+    a.dataset.convId = c.id;
+    a.dataset.unreadCount = 0;
+    a.dataset.mentionUnreadCount = 0;
+    a.className = 'chat-list-item w-full px-gutter-lg py-gutter-md flex items-center gap-gutter-md text-left transition-colors hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/40';
+    a.addEventListener('click', (e) => window.openConversation?.(e, Number(c.id), `/chat/${c.id}`));
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (ch) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+    a.innerHTML = `
+      <div class="relative shrink-0">
+        <span data-avatar${c.avatar_user_id ? ` data-user-avatar-id="${c.avatar_user_id}" data-avatar-state="${esc(c.avatar_state || 'idle')}"` : ''}
+          class="w-12 h-12 text-title-md rounded-full ${c.is_group ? 'bg-light-primary-container text-light-on-primary' : 'bg-light-secondary-container text-light-on-secondary-container'} flex items-center justify-center font-headline shrink-0 overflow-hidden relative">
+          <span aria-hidden="true">${esc(c.initials || 'FL')}</span>
+          ${c.avatar_url ? `<img src="${esc(c.avatar_url)}" alt="${esc(c.name || '')}" loading="lazy" decoding="async" class="absolute inset-0 w-full h-full object-cover" onerror="this.remove()">` : ''}
+        </span>
+        <span data-online-dot class="absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-success border-2 border-light-surface-container-lowest hidden"></span>
+      </div>
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center justify-between gap-gutter-sm">
+          <span data-chat-name class="text-title-md text-light-on-surface dark:text-dark-on-surface truncate">${esc(c.name || '')}</span>
+          <span data-last-time class="text-body-sm text-light-on-surface-variant tabular-nums shrink-0">${esc(c.last_time || '')}</span>
+        </div>
+        <div class="flex items-center justify-between gap-gutter-sm mt-0.5">
+          <p data-last-preview-wrap class="text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant truncate flex items-center gap-1">
+            <span data-list-tick hidden class="material-symbols-outlined text-[16px] text-light-on-surface-variant shrink-0">done</span>
+            <span data-last-preview class="truncate">${esc(c.preview || '')}</span>
+          </p>
+          <div data-unread-wrap class="flex items-center gap-1 shrink-0"></div>
+        </div>
+      </div>`;
+    list.prepend(a);
+    return a;
+  }
+
   // Real-time Chat List Sync (handles mobile back/bfcache + live updates)
   async function refreshChatList() {
     try {
@@ -1547,7 +1587,8 @@
       if (!res.ok) return;
       const data = await res.json();
       (data.conversations || []).forEach(c => {
-        const item = document.querySelector(`.chat-list-item[data-conv-id="${c.id}"]`);
+        const item = document.querySelector(`.chat-list-item[data-conv-id="${c.id}"]`)
+          || createChatListItem(c);
         if (!item) return;
         const timeEl = item.querySelector('[data-last-time]');
         const prevEl = item.querySelector('[data-last-preview]');
@@ -1573,6 +1614,7 @@
     } catch (e) {}
   }
 
+  window.floweraRefreshChatList = refreshChatList;
   window.addEventListener('pageshow', (e) => {
     if (e.persisted) refreshChatList();
   });
@@ -2801,6 +2843,11 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
           }
         }
         const item = document.querySelector(`.chat-list-item[data-conv-id="${cid}"]`);
+        if (!item && incoming && !roomVisible) {
+          // New private chat not in the list yet: poll-list creates
+          // its item with bold + unread count.
+          refreshChatList();
+        }
         if (item && data.conversation_preview) {
           const timeEl = item.querySelector('[data-last-time]');
           const prevEl = item.querySelector('[data-last-preview]');
@@ -2819,8 +2866,17 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
 
           if (!roomVisible && data.conversation_preview.sender_id !== {{ $user->id }}) {
             if (cid !== currentConvId) playNotificationChime();
-            const current = Number(item.dataset.unreadCount || item.querySelector('[data-unread-badge]')?.textContent || 0);
-            window.floweraSetChatItemUnread(item, current + 1);
+            // One unread bump per album, not per file: sibling album
+            // events only refresh preview/time.
+            const albumId = data.conversation_preview.album_id || data.message?.album_id;
+            const albumPos = data.conversation_preview.album_position ?? data.message?.album_position;
+            const seenAlbums = window.__floweraSeenUnreadAlbums ||= new Set();
+            const albumKey = albumId ? `${cid}:${albumId}` : null;
+            if (!albumKey || Number(albumPos || 0) === 0 || !seenAlbums.has(albumKey)) {
+              if (albumKey) seenAlbums.add(albumKey);
+              const current = Number(item.dataset.unreadCount || item.querySelector('[data-unread-badge]')?.textContent || 0);
+              window.floweraSetChatItemUnread(item, current + 1);
+            }
             const preview = data.conversation_preview || {};
             const taggedMe = preview.mention_all
               || (preview.mentioned_user_ids || []).map(Number).includes({{ $user->id }});

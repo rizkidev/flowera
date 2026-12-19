@@ -365,6 +365,9 @@
       const FRESH_PATHS = ['/token-tracker', '/settings'];
       const ttlFor = (url) => {
         const path = new URL(url, window.location.origin).pathname;
+        // Chat list unread badges/bold must never be served stale:
+        // always revalidate /chat in the background after render.
+        if (path === '/chat' || path.startsWith('/chat/')) return 0;
         return FRESH_PATHS.some((p) => path === p || path.startsWith(p + '/')) ? 0 : CACHE_TTL_MS;
       };
       const escHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -560,9 +563,13 @@
       window.floweraApplyBootstrapToChatList = function () {
         const data = window.__floweraBootstrap;
         if (!data?.conversations) return;
+        let missingUnreadItem = false;
         data.conversations.forEach((c) => {
           const item = document.querySelector(`.chat-list-item[data-conv-id="${c.id}"]`);
-          if (!item) return;
+          if (!item) {
+            if ((c.unread_count || 0) > 0 && !c.is_archived) missingUnreadItem = true;
+            return;
+          }
           const preview = item.querySelector('[data-last-preview]');
           if (preview && c.preview && !preview.classList.contains('italic')) preview.textContent = c.preview;
           if (c.last_message_id) item.dataset.lastMessageId = c.last_message_id;
@@ -611,24 +618,32 @@
             }
           }
         });
+        // A brand-new private chat is not in the DOM yet: poll-list
+        // creates its item with bold + badge instead of dropping it.
+        if (missingUnreadItem) window.floweraRefreshChatList?.();
       };
       const isChatPage = () => window.location.pathname.startsWith('/chat');
 
       function isSpaLink(link) {
         if (!link) return false;
         if (link.hasAttribute('download') || link.target === '_blank' || link.hasAttribute('data-no-spa')) return false;
-        if (link.classList.contains('chat-list-item') && window.innerWidth >= 1024) return false;
+        // Chat list items are handled by openConversation (room sync +
+        // mark-read only on real open); SPA/prefetch must never fetch
+        // the room page in the background or unread disappears.
+        if (link.classList.contains('chat-list-item')) return false;
         const href = link.getAttribute('href');
         if (!href || href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:')) return false;
         const url = new URL(href, window.location.origin);
+        if (/^\/chat\/\d+/.test(url.pathname)) return false;
         // Admin pages may show a one-time API key: never SPA-cache them.
         if (url.pathname.startsWith('/admin')) return false;
         return url.origin === window.location.origin ? url.href : false;
       }
 
-      async function fetchHtml(url) {
+      async function fetchHtml(url, prefetch = false) {
         const res = await fetch(url, {
-          headers: { 'X-Flowera-SPA': '1', 'Accept': 'text/html' },
+          headers: { 'X-Flowera-SPA': '1', 'Accept': 'text/html',
+            ...(prefetch ? { 'X-Flowera-Prefetch': '1' } : {}) },
         });
         if (!res.ok || (res.redirected && res.url.includes('/login'))) {
           return null;
@@ -675,6 +690,14 @@
           s.remove();
         });
 
+        // Freshly rendered chat list: re-apply unread badge/bold from
+        // bootstrap and revalidate, so a private message that arrived
+        // while on another menu shows bold + count without reload.
+        if (isChatPage()) {
+          window.floweraApplyBootstrapToChatList?.();
+          window.floweraRefreshBootstrap?.();
+          window.floweraRefreshChatList?.();
+        }
         if (composerState?.focused) {
           restoreComposerState(composerState);
         } else {
@@ -714,9 +737,10 @@
         const link = e.target.closest('a');
         const url = isSpaLink(link);
         if (!url) return;
+        if (/^\/chat\/\d+/.test(new URL(url).pathname)) return;
         const cached = spaCache.get(url);
         if (!cached || (Date.now() - cached.ts) >= ttlFor(url)) {
-          fetchHtml(url).catch(() => {});
+          fetchHtml(url, true).catch(() => {});
         }
       }
 
@@ -767,6 +791,14 @@
       // Render from phone cache first, revalidate in the background.
       window.__floweraPageRenderedAt = Date.now();
       window.floweraApplyBootstrapToChatList();
+      const refreshUnreadOnReturn = () => {
+        if (document.visibilityState !== 'visible') return;
+        window.floweraRefreshBootstrap?.();
+        window.floweraRefreshChatList?.();
+      };
+      document.addEventListener('visibilitychange', refreshUnreadOnReturn);
+      window.addEventListener('focus', refreshUnreadOnReturn);
+      window.addEventListener('pageshow', refreshUnreadOnReturn);
 
       const idlePrefetch = async () => {
         const data = await window.floweraRefreshBootstrap();
@@ -786,7 +818,7 @@
           if (window.location.href === full) continue;
           const cached = spaCache.get(full);
           if (!cached || (Date.now() - cached.ts) >= ttlFor(full)) {
-            await fetchHtml(full).catch(() => {});
+            await fetchHtml(full, true).catch(() => {});
             await new Promise((r) => setTimeout(r, 120));
           }
         }
