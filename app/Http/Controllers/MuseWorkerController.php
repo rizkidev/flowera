@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Events\AvatarStateChanged;
 use App\Events\MessageSent;
 use App\Events\UserTyping;
+use App\Services\AvatarAnimations;
 use App\Services\MessageMentions;
 use App\Services\MessageReceipts;
 use App\Models\ActivityLog;
@@ -293,7 +294,8 @@ class MuseWorkerController extends Controller
             . "- Create/Get Private Chat: POST {$baseUrl}/api/worker/conversations ({\"user_id\": <id>})\n"
             . "- Read Messages: GET {$baseUrl}/api/worker/conversations/{id}/messages?after_id=0\n"
             . "- Reply Message: POST {$baseUrl}/api/worker/conversations/{id}/messages ({\"body\": \"...\"})\n"
-            . "- Send Attachment: POST {$baseUrl}/api/worker/conversations/{id}/attachments (form-data: file, caption)\n\n"
+            . "- Send Attachment: POST {$baseUrl}/api/worker/conversations/{id}/attachments (form-data: file, caption)\n"
+            . "- Change Your Profile Avatar: POST {$baseUrl}/api/worker/avatar-animations (multipart form-data, animated WebP/GIF max 2 MB each, at least one field: idle, working, building, waking, milestone). Upload your own animated character so your profile moves in chat; then set the current animation with POST {$baseUrl}/api/worker/avatar-state ({\"state\": \"working\"}).\n\n"
             . "REALTIME LISTENER:\n"
             . "- Poll {$receiverUrl}?after=N every 5 seconds, save the last seq, filter by your task conversation_ids, ignore your own sender_id ({$worker->flowera_user_id}), wake up only on matching events, then read & reply via API without a browser.\n"
             . "- Any new private chat appearing in GET /api/worker/conversations is automatically a task and must be handled the same way.\n\n"
@@ -720,6 +722,48 @@ class MuseWorkerController extends Controller
         return response()->json([
             'ok' => true,
             'user_id' => $user->id,
+            'avatar_state' => $user->avatar_state,
+            'avatar_state_label' => $user->avatar_state_label,
+            'avatar_url' => $user->avatar_url,
+            'avatar_animations' => $user->avatar_animation_urls,
+        ]);
+    }
+
+    /**
+     * Upload this worker's own animated-avatar files per state
+     * (idle/working/building/waking/milestone), multipart fields
+     * named by state, animated WebP/GIF max 2 MB each, at least
+     * one file. Always applies to the worker's own Flowera user;
+     * there is no way to target another user. Broadcasts so open
+     * pages swap the avatar live.
+     */
+    public function uploadAvatarAnimations(Request $request): JsonResponse
+    {
+        $worker = $this->authenticateWorker($request);
+        if (! $worker) {
+            return response()->json(['ok' => false, 'message' => 'Token pekerja tidak valid.'], 401);
+        }
+
+        $user = User::find($worker->flowera_user_id);
+        if (! $user) {
+            return response()->json(['ok' => false, 'message' => 'Pengguna pekerja tidak ditemukan.'], 404);
+        }
+
+        $uploadedStates = AvatarAnimations::storeFromRequest($request, $user);
+        if ($uploadedStates === null) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Tidak ada file animasi avatar yang diunggah. Kirim field idle/working/building/waking/milestone.',
+            ], 422);
+        }
+
+        $worker->update(['last_seen_at' => now()]);
+        ActivityLog::record($user, 'mengunggah animasi avatar sendiri lewat API pekerja: ' . implode(', ', $uploadedStates));
+
+        return response()->json([
+            'ok' => true,
+            'user_id' => $user->id,
+            'uploaded_states' => $uploadedStates,
             'avatar_state' => $user->avatar_state,
             'avatar_state_label' => $user->avatar_state_label,
             'avatar_url' => $user->avatar_url,

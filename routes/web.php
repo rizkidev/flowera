@@ -122,6 +122,11 @@ Route::post('/api/worker/avatar-state', [MuseWorkerController::class, 'updateAva
     ->withoutMiddleware([PreventRequestForgery::class])
     ->name('api.worker.avatar-state');
 
+Route::post('/api/worker/avatar-animations', [MuseWorkerController::class, 'uploadAvatarAnimations'])
+    ->middleware('throttle:30,1')
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->name('api.worker.avatar-animations');
+
 Route::post('/api/worker/conversations/{conversation}/attachments', [ChunkedUploadController::class, 'workerDirectAttachment'])
     ->withoutMiddleware([PreventRequestForgery::class])
     ->name('api.worker.attachments.store');

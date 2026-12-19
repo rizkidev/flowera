@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Events\AvatarStateChanged;
 use App\Events\MessageSent;
+use App\Services\AvatarAnimations;
 use App\Services\MessageMentions;
 use App\Services\MessageReceipts;
 use App\Models\ActivityLog;
@@ -205,63 +206,17 @@ class WorkerAdminController extends Controller
             return $error;
         }
 
-        $rules = [];
-        foreach (User::AVATAR_STATES as $state) {
-            $rules[$state] = ['nullable', 'file', 'image', 'mimes:webp,gif', 'max:2048'];
-        }
-        $request->validate($rules);
-
-        $uploaded = [];
-        foreach (User::AVATAR_STATES as $state) {
-            if ($request->hasFile($state)) {
-                $uploaded[$state] = $request->file($state);
-            }
-        }
-        if ($uploaded === []) {
+        $uploadedStates = AvatarAnimations::storeFromRequest($request, $target);
+        if ($uploadedStates === null) {
             return $this->fail('Tidak ada file animasi avatar yang diunggah. Kirim field idle/working/building/waking/milestone.', 422);
         }
 
-        $animations = is_array($target->avatar_animations) ? $target->avatar_animations : [];
-        $oldPaths = [];
-        foreach ($uploaded as $state => $file) {
-            if (! empty($animations[$state]) && is_string($animations[$state])) {
-                $oldPaths[] = $animations[$state];
-            }
-            $ext = strtolower($file->getClientOriginalExtension() ?: $file->guessExtension() ?: 'webp');
-            $name = $state . '-' . Str::random(16) . '.' . $ext;
-            $animations[$state] = $file->storeAs("avatars/animations/{$target->id}", $name, 'public');
-        }
-
-        $updates = ['avatar_animations' => $animations];
-        $activeState = $target->avatar_state;
-        if (isset($animations[$activeState]) && isset($uploaded[$activeState])) {
-            $updates['avatar_path'] = $animations[$activeState];
-        } elseif (isset($uploaded['idle'])) {
-            $updates['avatar_path'] = $animations['idle'];
-        }
-        $target->update($updates);
-        $target->refresh();
-
-        foreach ($oldPaths as $oldPath) {
-            if ($oldPath !== $target->avatar_path
-                && ! in_array($oldPath, $animations, true)
-                && str_starts_with($oldPath, 'avatars/')) {
-                Storage::disk('public')->delete($oldPath);
-            }
-        }
-
-        try {
-            broadcast(new AvatarStateChanged($target));
-        } catch (\Throwable $e) {
-            report($e);
-        }
-
-        $this->log($user, "mengunggah animasi avatar {$target->name} lewat API admin", 'State: ' . implode(', ', array_keys($uploaded)));
+        $this->log($user, "mengunggah animasi avatar {$target->name} lewat API admin", 'State: ' . implode(', ', $uploadedStates));
 
         return $this->json([
             'ok' => true,
             'user' => $this->userPayload($target, true),
-            'uploaded_states' => array_keys($uploaded),
+            'uploaded_states' => $uploadedStates,
         ]);
     }
 
@@ -1509,7 +1464,8 @@ class WorkerAdminController extends Controller
             . "- Create/Get Private Chat: POST {$baseUrl}/api/worker/conversations ({\"user_id\": <id>})\n"
             . "- Read Messages: GET {$baseUrl}/api/worker/conversations/{id}/messages?after_id=0\n"
             . "- Reply Message: POST {$baseUrl}/api/worker/conversations/{id}/messages ({\"body\": \"...\"})\n"
-            . "- Send Attachment: POST {$baseUrl}/api/worker/conversations/{id}/attachments (form-data: file, caption)\n\n"
+            . "- Send Attachment: POST {$baseUrl}/api/worker/conversations/{id}/attachments (form-data: file, caption)\n"
+            . "- Change Your Profile Avatar: POST {$baseUrl}/api/worker/avatar-animations (multipart form-data, animated WebP/GIF max 2 MB each, at least one field: idle, working, building, waking, milestone). Upload your own animated character so your profile moves in chat; then set the current animation with POST {$baseUrl}/api/worker/avatar-state ({\"state\": \"working\"}).\n\n"
             . "REALTIME LISTENER:\n"
             . "- Poll {$receiverUrl}?after=N every 5 seconds, save the last seq, filter by your task conversation_ids, ignore your own sender_id ({$worker->flowera_user_id}), wake up only on matching events, then read & reply via API without a browser.\n"
             . "- Any new private chat appearing in GET /api/worker/conversations is automatically a task and must be handled the same way.\n\n"
