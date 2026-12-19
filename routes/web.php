@@ -15,10 +15,26 @@ use App\Http\Controllers\WorkerAdminController;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Support\Facades\Route;
 
-// Attachments & avatars: login required, path must stay inside
-// storage/app/public, message attachments only for conversation
-// participants, MIME sniffed server-side, scriptable types download.
+// Attachments & avatars: web login OR approved worker Bearer token,
+// path must stay inside storage/app/public, message attachments only
+// for conversation participants, MIME sniffed server-side,
+// scriptable types download. Workers often receive /media URLs in
+// payloads, so their token must work here too, not only on the
+// /api/worker/.../attachment endpoint.
 $servePublicFile = function (\Illuminate\Http\Request $request, string $path) {
+    $userId = $request->user()?->id;
+    if (! $userId && preg_match('/^Bearer\s+(.+)$/i', $request->header('Authorization', ''), $m)) {
+        $worker = \App\Models\MuseWorker::where('status', 'approved')
+            ->where('report_token_hash', hash('sha256', trim($m[1])))
+            ->first();
+        if (! $worker) {
+            abort(401);
+        }
+        $userId = (int) $worker->flowera_user_id;
+    }
+    if (! $userId) {
+        return redirect()->route('login');
+    }
     $base = realpath(storage_path('app/public'));
     abort_unless($base !== false, 404);
     $fullPath = realpath($base . DIRECTORY_SEPARATOR . ltrim(str_replace('\\', '/', $path), '/'));
@@ -29,7 +45,7 @@ $servePublicFile = function (\Illuminate\Http\Request $request, string $path) {
     $message = \App\Models\Message::where('attachment_path', $relative)->first();
     if ($message) {
         abort_unless(
-            $message->conversation->participants()->where('users.id', $request->user()->id)->exists(),
+            $message->conversation->participants()->where('users.id', $userId)->exists(),
             403
         );
     } elseif (! str_starts_with($relative, 'avatars/')) {
@@ -61,7 +77,7 @@ $servePublicFile = function (\Illuminate\Http\Request $request, string $path) {
         : response()->download($fullPath, basename($fullPath), $headers);
 };
 
-Route::middleware('auth')->group(function () use ($servePublicFile) {
+Route::group([], function () use ($servePublicFile) {
     Route::get('/media/{path}', $servePublicFile)->where('path', '.*');
     Route::get('/storage/{path}', $servePublicFile)->where('path', '.*');
 });

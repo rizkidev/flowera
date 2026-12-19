@@ -524,8 +524,10 @@ class MuseWorkerController extends Controller
      * Download a message attachment as an approved worker. The web
      * /media route needs a session login and /storage is blocked, so
      * workers fetch attachments here with their Bearer token. Access
-     * requires the conversation to be assigned to the worker AND the
-     * worker's Flowera user to still be a participant.
+     * requires the worker's Flowera user to be a participant of the
+     * conversation; task assignment is not required (a worker added
+     * to a group later must still fetch its files), unless an admin
+     * explicitly disabled that conversation for the worker.
      */
     public function downloadAttachment(Request $request, Conversation $conversation, Message $message): \Symfony\Component\HttpFoundation\BinaryFileResponse|JsonResponse
     {
@@ -534,7 +536,14 @@ class MuseWorkerController extends Controller
             return response()->json(['error' => 'Unauthorized'], 401);
         }
 
-        if (! $this->workerParticipant($worker, $conversation)) {
+        $isParticipant = $conversation->participantRecords()
+            ->where('user_id', $worker->flowera_user_id)
+            ->exists();
+        $isDisabled = $worker->allConversations()
+            ->where('conversations.id', $conversation->id)
+            ->wherePivot('is_disabled', true)
+            ->exists();
+        if (! $isParticipant || $isDisabled) {
             return response()->json(['error' => 'Forbidden'], 403);
         }
 

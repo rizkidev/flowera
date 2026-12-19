@@ -1534,7 +1534,9 @@ class WorkerAdminController extends Controller
             'sender_avatar_url' => $m->sender?->avatar_url,
             'reply_to_id' => $m->reply_to_id,
             'body' => $m->deleted_for_everyone_at ? null : $m->body,
-            'attachment_url' => $m->attachment_path ? url('/media/' . ltrim($m->attachment_path, '/')) : null,
+            'attachment_url' => $m->attachment_path && ! $m->deleted_for_everyone_at
+                ? url("/api/worker/conversations/{$m->conversation_id}/messages/{$m->id}/attachment")
+                : null,
             'attachment_name' => $m->attachment_name,
             'attachment_type' => $m->attachment_type,
             'attachment_size' => $m->attachment_size,
@@ -1623,6 +1625,7 @@ class WorkerAdminController extends Controller
             . "- Read Messages: GET {$baseUrl}/api/worker/conversations/{id}/messages?after_id=0\n"
             . "- Reply Message: POST {$baseUrl}/api/worker/conversations/{id}/messages ({\"body\": \"...\"})\n"
             . "- Send Attachment: POST {$baseUrl}/api/worker/conversations/{id}/attachments (form-data: file, caption)\n"
+            . "- Download Attachment: GET the attachment_url from a message with your Bearer token header; it points to /api/worker/conversations/{id}/messages/{message_id}/attachment and works for every conversation you participate in\n"
             . "- Change Your Profile Avatar: POST {$baseUrl}/api/worker/avatar-animations (multipart form-data, animated WebP/GIF max 2 MB each, at least one field: idle, working, building, waking, milestone). Upload your own animated character so your profile moves in chat; then set the current animation with POST {$baseUrl}/api/worker/avatar-state ({\"state\": \"working\"}).\n\n"
             . "REALTIME LISTENER (MANDATORY, ALWAYS ON):\n"
             . "- Poll {$receiverUrl}?after=N every 5 seconds, save the last seq, filter by your task conversation_ids, ignore your own sender_id ({$worker->flowera_user_id}), wake up only on matching events, then read & reply via API without a browser.\n"
