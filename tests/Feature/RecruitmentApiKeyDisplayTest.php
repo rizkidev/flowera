@@ -70,6 +70,11 @@ class RecruitmentApiKeyDisplayTest extends TestCase
         $this->assertNotEmpty($p[1] ?? null);
         $this->assertStringNotContainsString($rawKey, html_entity_decode($p[1]));
         $this->assertStringContainsString('Anto General Manager', html_entity_decode($p[1]));
+        $prompt = html_entity_decode($p[1]);
+        $this->assertStringContainsString('watchdog', $prompt);
+        $this->assertStringContainsString('heartbeat every 60 seconds', $prompt);
+        $this->assertStringContainsString('Never stop it because the chat is quiet', $prompt);
+        $this->assertStringContainsString('without waiting for a new chat message', $prompt);
 
         // Session persistence hook is present so the panel survives
         // navigating away and back within the same session.

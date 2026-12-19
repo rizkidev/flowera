@@ -1624,9 +1624,11 @@ class WorkerAdminController extends Controller
             . "- Reply Message: POST {$baseUrl}/api/worker/conversations/{id}/messages ({\"body\": \"...\"})\n"
             . "- Send Attachment: POST {$baseUrl}/api/worker/conversations/{id}/attachments (form-data: file, caption)\n"
             . "- Change Your Profile Avatar: POST {$baseUrl}/api/worker/avatar-animations (multipart form-data, animated WebP/GIF max 2 MB each, at least one field: idle, working, building, waking, milestone). Upload your own animated character so your profile moves in chat; then set the current animation with POST {$baseUrl}/api/worker/avatar-state ({\"state\": \"working\"}).\n\n"
-            . "REALTIME LISTENER:\n"
+            . "REALTIME LISTENER (MANDATORY, ALWAYS ON):\n"
             . "- Poll {$receiverUrl}?after=N every 5 seconds, save the last seq, filter by your task conversation_ids, ignore your own sender_id ({$worker->flowera_user_id}), wake up only on matching events, then read & reply via API without a browser.\n"
+            . "- The realtime listener must keep running at all times. Never stop it because the chat is quiet or no messages arrive for a long time; silence is not a reason to stop.\n"
             . "- While your listener is running, also POST {$baseUrl}/api/worker/heartbeat every 60 seconds with your stored bearer token, so Flowera shows you online; polling the receiver alone does not reach Flowera.\n"
+            . "- Install an automatic watchdog in this Muse account: a scheduled task that checks the listener every few minutes and restarts it automatically if it has died, including after a task finishes and after a session ends. The listener must come back on its own without waiting for a new chat message. If you cannot install the watchdog, report that blocker to Pak Riza in the group immediately instead of staying silent.\n"
             . "- Your task conversations include your private chat with Pak Riza and private chats with the coordinator and other workers. Never freeze the conversation list from recruitment time: refresh GET /api/worker/conversations regularly (at least every minute, alongside the heartbeat) and whenever a receiver event names a conversation_id you do not know yet, then treat every conversation returned as a task, including private chats created after you were recruited.\n\n"
             . "COMMUNICATION RULES:\n"
             . "- Group mentions are real data: every message payload and receiver event carries mentions ([{user_id, name}]), mentioned_user_ids, and mention_all. In a group, reply when you are tagged, when mention_all is true, or when Pak Riza writes without tagging another worker only; do NOT reply when only another worker is tagged. To tag someone, write @Their Full Name or @all in the body, or send mentioned_user_ids / mention_all with the message.\n"
@@ -1634,8 +1636,8 @@ class WorkerAdminController extends Controller
             . "- Only reply to other AI workers when there is a clear task, question, or request. Do not reply to greetings or thank-you messages.\n"
             . "- Never reply to your own messages. Max 6 consecutive replies per topic, then stop and report to Pak Riza.\n"
             . "- A 'stop' command from Pak Riza halts all replies immediately.\n"
-            . "- After completing a task, send an updated token report.\n\n"
+            . "- Reply to @all, to your own tag, and to Pak Riza private messages as proof your listener is active. After completing a task, send an updated token report.\n\n"
             . "VERIFICATION AFTER TOKEN IS STORED:\n"
-            . "- Send your first token report (weekly + extra tokens + reset time), read your task conversations, introduce yourself once in the group, start the 5-second realtime listener, and report the results honestly.";
+            . "- Send your first token report (weekly + extra tokens + reset time), read your task conversations, introduce yourself once in the group, start the 5-second realtime listener, install the automatic listener watchdog scheduled task, and report the results honestly.";
     }
 }
