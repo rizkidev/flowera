@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\MessageMentions;
 use App\Services\MuseWebhook;
 use App\Services\WebPushService;
+use App\Services\WorkerPresence;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -438,7 +439,7 @@ class ChunkedUploadController extends Controller
                 $conversation->participants()->where('users.id', $worker->flowera_user_id)->exists(),
                 403
             );
-            $worker->update(['last_seen_at' => now()]);
+            WorkerPresence::touch($worker);
 
             return [$worker->user, true];
         }

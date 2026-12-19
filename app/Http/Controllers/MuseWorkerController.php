@@ -8,6 +8,7 @@ use App\Events\UserTyping;
 use App\Services\AvatarAnimations;
 use App\Services\MessageMentions;
 use App\Services\MessageReceipts;
+use App\Services\WorkerPresence;
 use App\Models\ActivityLog;
 use App\Models\Conversation;
 use App\Models\Message;
@@ -298,6 +299,7 @@ class MuseWorkerController extends Controller
             . "- Change Your Profile Avatar: POST {$baseUrl}/api/worker/avatar-animations (multipart form-data, animated WebP/GIF max 2 MB each, at least one field: idle, working, building, waking, milestone). Upload your own animated character so your profile moves in chat; then set the current animation with POST {$baseUrl}/api/worker/avatar-state ({\"state\": \"working\"}).\n\n"
             . "REALTIME LISTENER:\n"
             . "- Poll {$receiverUrl}?after=N every 5 seconds, save the last seq, filter by your task conversation_ids, ignore your own sender_id ({$worker->flowera_user_id}), wake up only on matching events, then read & reply via API without a browser.\n"
+            . "- While your listener is running, also POST {$baseUrl}/api/worker/heartbeat every 60 seconds with your stored bearer token, so Flowera shows you online; polling the receiver alone does not reach Flowera.\n"
             . "- Any new private chat appearing in GET /api/worker/conversations is automatically a task and must be handled the same way.\n\n"
             . "COMMUNICATION RULES:\n"
             . "- Group mentions are real data: every message payload and receiver event carries mentions ([{user_id, name}]), mentioned_user_ids, and mention_all. In a group, reply when you are tagged, when mention_all is true, or when Pak Riza writes without tagging another worker only; do NOT reply when only another worker is tagged. To tag someone, write @Their Full Name or @all in the body, or send mentioned_user_ids / mention_all with the message.\n"
@@ -317,7 +319,6 @@ class MuseWorkerController extends Controller
             return response()->json(['error' => 'Unauthorized'], 401);
         }
 
-        $worker->update(['last_seen_at' => now()]);
 
         $limit = min(100, max(1, (int) $request->query('limit', 100)));
         $offset = max(0, (int) $request->query('offset', 0));
@@ -388,7 +389,6 @@ class MuseWorkerController extends Controller
             return response()->json(['error' => 'Forbidden: target user is not allowed.'], 403);
         }
 
-        $worker->update(['last_seen_at' => now()]);
 
         $findExisting = function () use ($worker, $targetUser): ?Conversation {
             return Conversation::where('type', 'private')
@@ -481,7 +481,6 @@ class MuseWorkerController extends Controller
             return response()->json(['error' => 'Forbidden'], 403);
         }
 
-        $worker->update(['last_seen_at' => now()]);
         $afterId = max(0, (int) $request->query('after_id', 0));
         $limit = min(100, max(1, (int) $request->query('limit', 100)));
 
@@ -553,7 +552,6 @@ class MuseWorkerController extends Controller
             'mention_all' => ['nullable', 'boolean'],
         ]);
 
-        $worker->update(['last_seen_at' => now()]);
 
         $existing = Message::existingForClientId((int) $worker->flowera_user_id, $data['client_message_id'] ?? null);
         if ($existing) {
@@ -639,6 +637,29 @@ class MuseWorkerController extends Controller
     }
 
     /**
+     * Listener heartbeat: keeps this worker shown online while its
+     * realtime listener runs. Auth already touches presence; force
+     * a write so last_seen stays inside the online window.
+     */
+    public function heartbeat(Request $request): JsonResponse
+    {
+        $worker = $this->authenticateWorker($request);
+        if (! $worker) {
+            return response()->json(['ok' => false, 'message' => 'Token pekerja tidak valid.'], 401);
+        }
+
+        WorkerPresence::touch($worker, force: true);
+
+        return response()->json([
+            'ok' => true,
+            'worker_id' => $worker->id,
+            'user_id' => (int) $worker->flowera_user_id,
+            'is_online' => true,
+            'last_seen_at' => $worker->fresh()?->last_seen_at?->toIso8601String(),
+        ]);
+    }
+
+    /**
      * Typing indicator for an AI worker: Anto calls typing=true
      * before composing a reply and typing=false after sending, so
      * Pak Riza sees "sedang mengetik..." in header + chat list.
@@ -677,7 +698,6 @@ class MuseWorkerController extends Controller
             report($e);
         }
 
-        $worker->update(['last_seen_at' => now()]);
 
         return response()->json([
             'ok' => true,
@@ -708,7 +728,6 @@ class MuseWorkerController extends Controller
         }
 
         $user->update(['avatar_state' => $data['state']]);
-        $worker->update(['last_seen_at' => now()]);
 
         try {
             broadcast(new AvatarStateChanged($user->fresh()));
@@ -757,7 +776,6 @@ class MuseWorkerController extends Controller
             ], 422);
         }
 
-        $worker->update(['last_seen_at' => now()]);
         ActivityLog::record($user, 'mengunggah animasi avatar sendiri lewat API pekerja: ' . implode(', ', $uploadedStates));
 
         return response()->json([
@@ -796,9 +814,18 @@ class MuseWorkerController extends Controller
 
         $tokenHash = hash('sha256', trim($m[1]));
 
-        return MuseWorker::where('status', 'approved')
+        $worker = MuseWorker::where('status', 'approved')
             ->where('report_token_hash', $tokenHash)
+            ->with('user')
             ->first();
+
+        if ($worker) {
+            // Any authenticated worker API activity is presence:
+            // touch worker + Flowera user last_seen (throttled).
+            WorkerPresence::touch($worker);
+        }
+
+        return $worker;
     }
 
     public function disablePair(Request $request, Conversation $conversation): RedirectResponse

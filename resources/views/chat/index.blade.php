@@ -147,9 +147,8 @@
            class="chat-list-item w-full px-gutter-lg py-gutter-md flex items-center gap-gutter-md text-left transition-colors {{ $isActive ? 'bg-light-surface-container-low dark:bg-dark-surface-container' : 'hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container/40' }}">
           <div class="relative shrink-0">
 @include('partials.avatar', ['url' => $conv->displayAvatarUrlFor($user->id), 'user_id' => $conv->displayAvatarUserIdFor($user->id), 'state' => $conv->displayAvatarStateFor($user->id), 'initials' => $conv->displayInitialsFor($user->id), 'alt' => $conv->displayNameFor($user->id), 'class' => 'w-12 h-12 text-title-md', 'tone' => $conv->isGroup() ? 'bg-light-primary-container text-light-on-primary' : 'bg-light-secondary-container text-light-on-secondary-container'])
-            @if($isOnline)
-              <span class="absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-success border-2 border-light-surface-container-lowest"></span>
-            @endif
+            <span data-online-dot @if(! $conv->isGroup() && $other) data-online-user-id="{{ $other->id }}" @endif
+                  class="absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-success border-2 border-light-surface-container-lowest {{ $isOnline ? '' : 'hidden' }}"></span>
           </div>
           <div class="flex-1 min-w-0">
             <div class="flex items-center justify-between gap-gutter-sm">
@@ -218,7 +217,7 @@
 <span id="chat-header-avatar">@include('partials.avatar', ['url' => $activeConversation->displayAvatarUrlFor($user->id), 'user_id' => $activeConversation->displayAvatarUserIdFor($user->id), 'state' => $activeConversation->displayAvatarStateFor($user->id), 'initials' => $activeConversation->displayInitialsFor($user->id), 'alt' => $activeConversation->displayNameFor($user->id), 'class' => 'w-10 h-10 text-title-md', 'tone' => $activeConversation->isGroup() ? 'bg-light-primary-container text-light-on-primary' : 'bg-light-secondary-container text-light-on-secondary-container'])</span>
             <div class="min-w-0">
               <h2 id="chat-header-name" class="text-title-md text-light-on-surface dark:text-dark-on-surface truncate">{{ $activeConversation->displayNameFor($user->id) }}</h2>
-              <p id="chat-header-subtitle" class="text-body-sm text-light-on-surface-variant truncate">
+              <p id="chat-header-subtitle" @if($otherUser && ! $activeConversation->isGroup()) data-presence-user-id="{{ $otherUser->id }}" @endif class="text-body-sm text-light-on-surface-variant truncate">
                 @if($activeConversation->isGroup())
                   {{ $activeConversation->participants->count() }} anggota • <span class="text-success font-semibold">{{ $onlineCount }} online • klik info grup</span>
                 @elseif($otherUser)
@@ -1925,6 +1924,15 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       const userChannel = pusher.subscribe('private-user.{{ $user->id }}');
       userChannel.bind('avatar.state', (data) => {
         window.floweraApplyAvatarState?.(data);
+      });
+      userChannel.bind('user.presence', (data) => {
+        document.querySelectorAll(`[data-online-user-id="${data.user_id}"]`).forEach((dot) => {
+          dot.classList.toggle('hidden', !data.is_online);
+        });
+        const subtitle = document.querySelector(`#chat-header-subtitle[data-presence-user-id="${data.user_id}"]`);
+        if (subtitle && data.is_online) {
+          subtitle.innerHTML = '<span class="text-success font-semibold">online • klik info kontak</span>';
+        }
       });
       userChannel.bind('messages.delivered', (data) => {
         window.floweraApplyReceipt(data.conversation_id, 'delivered', data.last_message_id);

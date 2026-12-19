@@ -112,6 +112,11 @@ Route::post('/api/worker/conversations/{conversation}/messages', [MuseWorkerCont
     ->withoutMiddleware([PreventRequestForgery::class])
     ->name('api.worker.messages.store');
 
+Route::post('/api/worker/heartbeat', [MuseWorkerController::class, 'heartbeat'])
+    ->middleware('throttle:120,1')
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->name('api.worker.heartbeat');
+
 Route::post('/api/worker/typing', [MuseWorkerController::class, 'typing'])
     ->middleware('throttle:120,1')
     ->withoutMiddleware([PreventRequestForgery::class])

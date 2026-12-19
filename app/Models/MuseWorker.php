@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use App\Services\WorkerPresence;
 
 class MuseWorker extends Model
 {
@@ -47,6 +48,12 @@ class MuseWorker extends Model
         return $this->belongsToMany(Conversation::class, 'muse_worker_conversations')
             ->withPivot('is_disabled')
             ->withTimestamps();
+    }
+
+    /** Online while listener/API activity is within the window. */
+    public function getIsOnlineAttribute(): bool
+    {
+        return WorkerPresence::workerIsOnline($this);
     }
 
     public function isApproved(): bool

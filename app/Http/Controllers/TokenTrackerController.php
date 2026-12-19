@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\MuseWorker;
 use App\Models\TokenUsage;
+use App\Services\WorkerPresence;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -100,7 +101,7 @@ class TokenTrackerController extends Controller
             'note' => ['nullable', 'string', 'max:1000'],
         ]);
 
-        $worker->update(['last_seen_at' => now()]);
+        WorkerPresence::touch($worker);
 
         $usage = TokenUsage::create([
             'worker_id' => Schema::hasColumn('token_usages', 'worker_id') ? $worker->id : null,

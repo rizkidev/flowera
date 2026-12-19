@@ -57,9 +57,18 @@ class MessageReceipts
             return;
         }
 
+        $cutoff = WorkerPresence::cutoff();
         $recipientOnline = $conversation->participants()
             ->where('users.id', '!=', $message->sender_id)
-            ->where('users.is_online', true)
+            ->where(function ($q) use ($cutoff) {
+                $q->where('users.last_seen_at', '>=', $cutoff)
+                    ->orWhereExists(function ($sub) use ($cutoff) {
+                        $sub->selectRaw('1')->from('muse_workers')
+                            ->whereColumn('muse_workers.flowera_user_id', 'users.id')
+                            ->where('muse_workers.status', 'approved')
+                            ->where('muse_workers.last_seen_at', '>=', $cutoff);
+                    });
+            })
             ->exists();
 
         if ($recipientOnline) {

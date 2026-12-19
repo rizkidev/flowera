@@ -7,6 +7,7 @@ use App\Events\MessageSent;
 use App\Services\AvatarAnimations;
 use App\Services\MessageMentions;
 use App\Services\MessageReceipts;
+use App\Services\WorkerPresence;
 use App\Models\ActivityLog;
 use App\Models\Conversation;
 use App\Models\Division;
@@ -56,7 +57,7 @@ class WorkerAdminController extends Controller
             ? MuseWorker::query()->orderBy('name')->get()
             : collect();
 
-        $onlineCutoff = now()->subMinutes(5);
+        $onlineCutoff = WorkerPresence::cutoff();
 
         $this->log($user, 'membaca ringkasan admin lewat API pekerja (co-admin)');
 
@@ -67,13 +68,11 @@ class WorkerAdminController extends Controller
                 'users' => User::count(),
                 'pending_users' => User::where('status', 'pending')->count(),
                 'suspended_users' => User::where('status', 'suspended')->count(),
-                'online_users' => User::where('is_online', true)->where('status', 'aktif')->count(),
+                'online_users' => User::where('status', 'aktif')->get()->where('is_online', true)->count(),
                 'workers' => $workers->count(),
                 'workers_approved' => $workers->where('status', 'approved')->count(),
                 'workers_pending' => $workers->where('status', 'pending')->count(),
-                'workers_online' => $workers->filter(
-                    fn (MuseWorker $w) => $w->last_seen_at && $w->last_seen_at->gte($onlineCutoff)
-                )->count(),
+                'workers_online' => $workers->where('is_online', true)->count(),
                 'conversations' => Conversation::count(),
                 'groups' => Conversation::where('type', 'group')->count(),
                 'private_chats' => Conversation::where('type', 'private')->count(),
@@ -1178,7 +1177,7 @@ class WorkerAdminController extends Controller
             return [null, null, $this->fail('Pekerja ini tidak punya role co-admin/super-admin.', 403)];
         }
 
-        $worker->update(['last_seen_at' => now()]);
+        WorkerPresence::touch($worker);
 
         return [$worker, $user, null];
     }
@@ -1190,10 +1189,16 @@ class WorkerAdminController extends Controller
             return null;
         }
 
-        return MuseWorker::where('status', 'approved')
+        $worker = MuseWorker::where('status', 'approved')
             ->where('report_token_hash', hash('sha256', trim($m[1])))
             ->with('user')
             ->first();
+
+        if ($worker) {
+            WorkerPresence::touch($worker);
+        }
+
+        return $worker;
     }
 
     private function json(array $payload, int $status = 200): JsonResponse
@@ -1289,8 +1294,8 @@ class WorkerAdminController extends Controller
             'account_label' => $w->account_label,
             'status' => $w->status,
             'has_api_key' => ! empty($w->report_token_hash),
-            'is_online' => $w->last_seen_at !== null && $w->last_seen_at->gte(now()->subMinutes(5)),
-            'last_seen_at' => $w->last_seen_at?->toIso8601String(),
+            'is_online' => (bool) $w->is_online,
+            'last_seen_at' => ($w->user?->presence_last_seen_at ?? $w->last_seen_at)?->toIso8601String(),
             'conversation_ids' => $w->conversations()->pluck('conversations.id')->all(),
         ];
 
@@ -1468,6 +1473,7 @@ class WorkerAdminController extends Controller
             . "- Change Your Profile Avatar: POST {$baseUrl}/api/worker/avatar-animations (multipart form-data, animated WebP/GIF max 2 MB each, at least one field: idle, working, building, waking, milestone). Upload your own animated character so your profile moves in chat; then set the current animation with POST {$baseUrl}/api/worker/avatar-state ({\"state\": \"working\"}).\n\n"
             . "REALTIME LISTENER:\n"
             . "- Poll {$receiverUrl}?after=N every 5 seconds, save the last seq, filter by your task conversation_ids, ignore your own sender_id ({$worker->flowera_user_id}), wake up only on matching events, then read & reply via API without a browser.\n"
+            . "- While your listener is running, also POST {$baseUrl}/api/worker/heartbeat every 60 seconds with your stored bearer token, so Flowera shows you online; polling the receiver alone does not reach Flowera.\n"
             . "- Any new private chat appearing in GET /api/worker/conversations is automatically a task and must be handled the same way.\n\n"
             . "COMMUNICATION RULES:\n"
             . "- Group mentions are real data: every message payload and receiver event carries mentions ([{user_id, name}]), mentioned_user_ids, and mention_all. In a group, reply when you are tagged, when mention_all is true, or when Pak Riza writes without tagging another worker only; do NOT reply when only another worker is tagged. To tag someone, write @Their Full Name or @all in the body, or send mentioned_user_ids / mention_all with the message.\n"

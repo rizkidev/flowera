@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use App\Services\WorkerPresence;
+use Carbon\CarbonInterface;
 
 class User extends Authenticatable
 {
@@ -154,6 +156,34 @@ class User extends Authenticatable
     public function settings(): HasOne
     {
         return $this->hasOne(UserSetting::class);
+    }
+
+    public function museWorker(): HasOne
+    {
+        return $this->hasOne(MuseWorker::class, 'flowera_user_id');
+    }
+
+    /** Newest presence across web activity and worker API activity. */
+    public function getPresenceLastSeenAtAttribute(): ?CarbonInterface
+    {
+        return WorkerPresence::latestSeenAt($this);
+    }
+
+    /**
+     * Online means seen within the presence window, from either a
+     * web session or the worker API/listener heartbeat. The stored
+     * is_online flag alone goes stale for AI workers who never open
+     * a browser, so it is not trusted by itself.
+     */
+    public function getIsOnlineAttribute(): bool
+    {
+        return WorkerPresence::userIsOnline($this);
+    }
+
+    /** Last seen shown in UI/payloads: newest user/worker activity. */
+    public function getLastSeenAtAttribute(): ?CarbonInterface
+    {
+        return WorkerPresence::latestSeenAt($this);
     }
 
     public function getOrCreateSettings(): UserSetting
