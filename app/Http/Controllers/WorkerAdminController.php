@@ -1274,8 +1274,8 @@ class WorkerAdminController extends Controller
                         'password' => Hash::make(Str::random(48)),
                         'role' => 'staff',
                         'status' => 'suspended',
-                        'division' => null,
-                        'job_title' => null,
+                        'division' => 'Umum',
+                        'job_title' => 'Pengguna Terhapus',
                     ]
                 );
                 Message::where('sender_id', $targetId)

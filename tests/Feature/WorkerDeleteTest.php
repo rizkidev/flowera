@@ -148,6 +148,10 @@ class WorkerDeleteTest extends TestCase
         $this->assertSame($this->antoUser->id, $this->group->created_by);
         $groupMessage = Message::where('conversation_id', $this->group->id)->firstOrFail();
         $this->assertSame('Pengguna Terhapus', $groupMessage->sender->name);
+        // users.division is NOT NULL in production; the tombstone
+        // must be created with non-null division/job_title.
+        $this->assertSame('Umum', $groupMessage->sender->division);
+        $this->assertSame('Pengguna Terhapus', $groupMessage->sender->job_title);
 
         // The name is free to recruit again.
         $this->assertNull(User::where('name', 'Billy Staf Digmed')->first());
