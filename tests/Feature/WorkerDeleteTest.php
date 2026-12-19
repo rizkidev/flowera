@@ -193,6 +193,42 @@ class WorkerDeleteTest extends TestCase
         $this->assertDatabaseHas('users', ['id' => $this->founder->id]);
     }
 
+    public function test_tombstone_hidden_from_admin_lists_and_counts(): void
+    {
+        // Deleting Billy creates the tombstone that keeps his group
+        // message; the message stays, the tombstone stays hidden.
+        $this->deleteAs('anto-token', "/api/worker/admin/workers/{$this->billy->id}", ['confirm' => true])
+            ->assertOk();
+        $this->assertDatabaseHas('users', ['email' => User::DELETED_USER_EMAIL]);
+        $this->assertSame(1, Message::where('conversation_id', $this->group->id)->count());
+
+        // Admin API list and summary counts exclude the tombstone:
+        // only founder + Anto remain visible.
+        $this->withHeaders(['Authorization' => 'Bearer anto-token'])
+            ->getJson('/api/worker/admin/users')
+            ->assertOk()
+            ->assertJsonPath('pagination.total', 2)
+            ->assertJsonMissing(['email' => User::DELETED_USER_EMAIL]);
+        $this->withHeaders(['Authorization' => 'Bearer anto-token'])
+            ->getJson('/api/worker/admin/summary')
+            ->assertOk()
+            ->assertJsonPath('counts.users', 2)
+            ->assertJsonPath('counts.suspended_users', 0);
+
+        // Web Panel Admin Kontrol User: total karyawan excludes the
+        // tombstone and it is not listed.
+        $this->actingAs($this->founder)
+            ->get('/admin/users')
+            ->assertOk()
+            ->assertViewHas('stats', fn (array $stats) => $stats['total'] === 2 && $stats['suspended'] === 0)
+            ->assertDontSee('Pengguna Terhapus')
+            ->assertDontSee(User::DELETED_USER_EMAIL);
+
+        // Contacts/pickers use the same visible scope.
+        $this->assertSame(2, User::visible()->count());
+        $this->assertFalse(User::visible()->where('email', User::DELETED_USER_EMAIL)->exists());
+    }
+
     public function test_user_delete_also_removes_worker(): void
     {
         $this->deleteAs('anto-token', "/api/worker/admin/users/{$this->billyUser->id}?confirm=1")

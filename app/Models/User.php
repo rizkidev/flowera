@@ -11,11 +11,17 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use App\Services\WorkerPresence;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
+
+    /** Tombstone sender that inherits group messages of deleted
+     *  users. Kept in the database so group history survives, but
+     *  hidden from every user list, count, contact and picker. */
+    public const DELETED_USER_EMAIL = 'deleted-user@flowera.invalid';
 
     /** Animated-avatar states, mirroring Muse's avatar variants. */
     public const AVATAR_STATES = ['idle', 'working', 'building', 'waking', 'milestone'];
@@ -58,6 +64,17 @@ class User extends Authenticatable
             'last_seen_at' => 'datetime',
             'avatar_animations' => 'array',
         ];
+    }
+
+    /** Exclude the Pengguna Terhapus tombstone from lists/counts. */
+    public function scopeVisible(Builder $query): Builder
+    {
+        return $query->where('email', '!=', self::DELETED_USER_EMAIL);
+    }
+
+    public function isDeletedTombstone(): bool
+    {
+        return $this->email === self::DELETED_USER_EMAIL;
     }
 
     /** Current animated-avatar state; unknown/missing values read as idle. */

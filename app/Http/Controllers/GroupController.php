@@ -15,7 +15,7 @@ class GroupController extends Controller
 {
     public function create(Request $request): View
     {
-        $users = User::where('id', '!=', $request->user()->id)
+        $users = User::visible()->where('id', '!=', $request->user()->id)
             ->where('status', 'aktif')
             ->orderBy('name')
             ->take(200)
@@ -96,7 +96,7 @@ class GroupController extends Controller
             ->values();
 
         $memberIds = $conversation->participants->pluck('id')->all();
-        $addableUsers = User::where('status', 'aktif')
+        $addableUsers = User::visible()->where('status', 'aktif')
             ->whereNotIn('id', $memberIds)
             ->orderBy('name')
             ->take(200)

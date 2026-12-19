@@ -110,7 +110,7 @@ class BootstrapController extends Controller
             'reported_at' => $u->reported_at?->toIso8601String(),
         ])->values();
 
-        $contacts = User::where('id', '!=', $user->id)
+        $contacts = User::visible()->where('id', '!=', $user->id)
             ->where('status', 'aktif')
             ->orderBy('name')
             ->take(200)

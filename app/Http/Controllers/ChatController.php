@@ -137,7 +137,7 @@ class ChatController extends Controller
             ->take(20)
             ->get();
 
-        $availableContacts = User::where('id', '!=', $user->id)
+        $availableContacts = User::visible()->where('id', '!=', $user->id)
             ->where('status', 'aktif')
             ->orderBy('name')
             ->take(200)

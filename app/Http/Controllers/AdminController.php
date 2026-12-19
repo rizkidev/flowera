@@ -20,7 +20,7 @@ class AdminController extends Controller
         $search = trim((string) $request->query('search', ''));
         $filter = $request->query('filter', 'all');
 
-        $allUsers = User::all();
+        $allUsers = User::visible()->get();
         $adminRoles = ['founder', 'super_admin', 'co_admin', 'admin_divisi', 'admin'];
         $stats = [
             'total' => $allUsers->count(),
@@ -31,10 +31,10 @@ class AdminController extends Controller
             'admins' => $allUsers->whereIn('role', $adminRoles)->count(),
         ];
 
-        $usersQuery = User::query()->orderByRaw("FIELD(status, 'pending', 'aktif', 'suspended')")->orderBy('name');
+        $usersQuery = User::visible()->orderByRaw("FIELD(status, 'pending', 'aktif', 'suspended')")->orderBy('name');
         // Fallback for non-MySQL drivers during automated testing
         if (config('database.default') !== 'mysql') {
-            $usersQuery = User::query()->orderBy('status')->orderBy('name');
+            $usersQuery = User::visible()->orderBy('status')->orderBy('name');
         }
 
         if ($filter === 'admin') {

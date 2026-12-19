@@ -45,7 +45,7 @@ class WorkerAdminController extends Controller
 
     /** Tombstone user that inherits group messages of deleted users
      *  so group history survives a permanent deletion. */
-    private const DELETED_USER_EMAIL = 'deleted-user@flowera.invalid';
+    private const DELETED_USER_EMAIL = User::DELETED_USER_EMAIL;
 
     // ------------------------------------------------------------------
     // Summary
@@ -70,10 +70,10 @@ class WorkerAdminController extends Controller
             'ok' => true,
             'as' => $this->actorPayload($worker, $user),
             'counts' => [
-                'users' => User::count(),
-                'pending_users' => User::where('status', 'pending')->count(),
-                'suspended_users' => User::where('status', 'suspended')->count(),
-                'online_users' => User::where('status', 'aktif')->get()->where('is_online', true)->count(),
+                'users' => User::visible()->count(),
+                'pending_users' => User::visible()->where('status', 'pending')->count(),
+                'suspended_users' => User::visible()->where('status', 'suspended')->count(),
+                'online_users' => User::visible()->where('status', 'aktif')->get()->where('is_online', true)->count(),
                 'workers' => $workers->count(),
                 'workers_approved' => $workers->where('status', 'approved')->count(),
                 'workers_pending' => $workers->where('status', 'pending')->count(),
@@ -105,7 +105,7 @@ class WorkerAdminController extends Controller
             return $error;
         }
 
-        $query = User::query()->where('email', '!=', self::DELETED_USER_EMAIL)->orderBy('name');
+        $query = User::visible()->orderBy('name');
         if ($search = trim((string) $request->query('search', ''))) {
             $query->where(fn (Builder $q) => $q
                 ->where('name', 'like', "%{$search}%")
@@ -310,7 +310,7 @@ class WorkerAdminController extends Controller
             'name' => $r->name,
             'description' => $r->description,
             'is_system' => (bool) $r->is_system,
-            'users_count' => User::where('role', $r->slug)->count(),
+            'users_count' => User::visible()->where('role', $r->slug)->count(),
         ]);
 
         return $this->json(['ok' => true, 'roles' => $roles]);
@@ -360,7 +360,7 @@ class WorkerAdminController extends Controller
         if ($user->role === $role->slug) {
             return $this->fail('Role yang sedang Anda gunakan tidak dapat dihapus.', 422);
         }
-        if (User::where('role', $role->slug)->exists()) {
+        if (User::visible()->where('role', $role->slug)->exists()) {
             return $this->fail('Role masih dipakai pengguna, pindahkan dulu role mereka.', 422);
         }
 
@@ -384,7 +384,7 @@ class WorkerAdminController extends Controller
         $divisions = Division::orderBy('name')->get()->map(fn (Division $d) => [
             'id' => $d->id,
             'name' => $d->name,
-            'users_count' => User::where('division', $d->name)->count(),
+            'users_count' => User::visible()->where('division', $d->name)->count(),
         ]);
 
         return $this->json(['ok' => true, 'divisions' => $divisions]);
@@ -414,7 +414,7 @@ class WorkerAdminController extends Controller
         if ($error) {
             return $error;
         }
-        if (User::where('division', $division->name)->exists()) {
+        if (User::visible()->where('division', $division->name)->exists()) {
             return $this->fail('Divisi masih dipakai pengguna, pindahkan dulu divisi mereka.', 422);
         }
 
