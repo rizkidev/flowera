@@ -482,11 +482,13 @@
                 <p id="attachment-preview-name" class="text-body-sm font-semibold truncate text-light-on-surface dark:text-dark-on-surface"></p>
                 <p id="attachment-preview-size" class="text-label-sm text-light-on-surface-variant"></p>
               </div>
+              <button type="button" onclick="addMoreAttachments()" class="px-gutter-md py-1.5 rounded-full bg-light-primary/10 text-light-primary text-label-md cursor-pointer hover:bg-light-primary/20 shrink-0">+ Tambah</button>
               <button type="button" onclick="replaceAttachment()" class="px-gutter-md py-1.5 rounded-full bg-light-surface-container text-light-on-surface text-label-md cursor-pointer hover:bg-light-surface-variant shrink-0">Ganti</button>
               <button type="button" onclick="clearAttachmentPreview()" aria-label="Hapus lampiran" class="w-8 h-8 rounded-full hover:bg-light-surface-container flex items-center justify-center cursor-pointer shrink-0">
                 <span class="material-symbols-outlined text-[19px]">close</span>
               </button>
             </div>
+            <div id="attachment-preview-grid" hidden class="grid grid-cols-3 sm:grid-cols-4 gap-2 px-gutter-md pb-gutter-md max-h-[42vh] overflow-y-auto"></div>
             <img id="attachment-preview-img" hidden alt="Preview gambar" class="w-full max-h-[38vh] object-contain bg-black/90">
             <video id="attachment-preview-video" hidden controls playsinline preload="metadata" class="w-full max-h-[38vh] bg-black"></video>
             <div id="attachment-preview-audio" hidden class="px-gutter-md pb-gutter-md">
@@ -525,7 +527,7 @@
 
             <label aria-label="Lampirkan file" title="Lampirkan file" class="w-8 h-8 rounded-full text-light-on-surface-variant hover:text-light-on-surface flex items-center justify-center cursor-pointer shrink-0">
               <span class="material-symbols-outlined text-[21px]">attach_file</span>
-              <input id="attachment-input" type="file" name="attachment" class="hidden" onchange="updateAttachmentBadge(this)">
+              <input id="attachment-input" type="file" name="attachments[]" multiple class="hidden" onchange="updateAttachmentBadge(this)">
             </label>
           </div>
 
@@ -934,8 +936,22 @@
     if (['mp3', 'ogg', 'wav', 'm4a', 'aac', 'opus'].includes(ext)) return 'audio';
     return 'file';
   }
+  const MAX_ATTACHMENT_FILES = 20;
+  function attachmentItems() {
+    return window.__floweraAttachmentPreview?.items || [];
+  }
+  function syncAttachmentInput() {
+    const input = document.getElementById('attachment-input');
+    if (!input) return;
+    try {
+      const dt = new DataTransfer();
+      attachmentItems().forEach((item) => dt.items.add(item.file));
+      input.files = dt.files;
+    } catch (e) {}
+  }
   function renderAttachmentPreview() {
     const state = window.__floweraAttachmentPreview;
+    const items = state?.items || [];
     const panel = document.getElementById('attachment-preview');
     if (!panel) return;
     const img = document.getElementById('attachment-preview-img');
@@ -943,90 +959,181 @@
     const audioWrap = document.getElementById('attachment-preview-audio');
     const audioEl = document.getElementById('attachment-preview-audio-el');
     const fileWrap = document.getElementById('attachment-preview-file');
+    const grid = document.getElementById('attachment-preview-grid');
     const input = document.getElementById('message-input');
-    [img, video, audioWrap, fileWrap].forEach((el) => el?.setAttribute('hidden', ''));
+    [img, video, audioWrap, fileWrap, grid].forEach((el) => el?.setAttribute('hidden', ''));
     const convId = Number(window.__floweraCurrentConvId || 0);
-    if (!state?.file || (state.convId && convId && state.convId !== convId)) {
+    if (!items.length || (state.convId && convId && state.convId !== convId)) {
       panel.setAttribute('hidden', '');
       if (img) img.removeAttribute('src');
       if (video) { video.pause?.(); video.removeAttribute('src'); video.load?.(); }
       if (audioEl) { audioEl.pause?.(); audioEl.removeAttribute('src'); }
+      if (grid) grid.innerHTML = '';
       if (input) input.placeholder = 'Ketik pesan';
       return;
     }
-    document.getElementById('attachment-preview-name').textContent = state.file.name;
+    const totalSize = items.reduce((sum, item) => sum + item.file.size, 0);
+    document.getElementById('attachment-preview-name').textContent =
+      items.length === 1 ? items[0].file.name : items.length + ' file dipilih';
     document.getElementById('attachment-preview-size').textContent =
-      formatFileSize(state.file.size) + (state.file.type ? ' • ' + state.file.type : '');
-    if (state.kind === 'image' && img) {
-      img.src = state.url;
-      img.removeAttribute('hidden');
-    } else if (state.kind === 'video' && video) {
-      if (video.getAttribute('src') !== state.url) video.src = state.url;
-      video.removeAttribute('hidden');
-    } else if (state.kind === 'audio' && audioWrap && audioEl) {
-      if (audioEl.getAttribute('src') !== state.url) audioEl.src = state.url;
-      audioWrap.removeAttribute('hidden');
-    } else {
-      fileWrap?.removeAttribute('hidden');
+      formatFileSize(totalSize) + (items.length > 1 ? ' • maks ' + MAX_ATTACHMENT_FILES + ' file' : (items[0].file.type ? ' • ' + items[0].file.type : ''));
+    if (items.length === 1) {
+      const item = items[0];
+      if (grid) grid.innerHTML = '';
+      if (item.kind === 'image' && img) {
+        img.src = item.url;
+        img.removeAttribute('hidden');
+      } else if (item.kind === 'video' && video) {
+        if (video.getAttribute('src') !== item.url) video.src = item.url;
+        video.removeAttribute('hidden');
+      } else if (item.kind === 'audio' && audioWrap && audioEl) {
+        if (audioEl.getAttribute('src') !== item.url) audioEl.src = item.url;
+        audioWrap.removeAttribute('hidden');
+      } else {
+        fileWrap?.removeAttribute('hidden');
+      }
+    } else if (grid) {
+      // Multi-media grid: thumbnail per file, remove one by one.
+      grid.innerHTML = '';
+      items.forEach((item) => {
+        const tile = document.createElement('div');
+        tile.className = 'relative rounded-xl overflow-hidden bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant/50';
+        tile.dataset.attachmentItemId = item.id;
+        let media;
+        if (item.kind === 'image') {
+          media = document.createElement('img');
+          media.src = item.url;
+          media.alt = item.file.name;
+          media.className = 'w-full h-24 object-cover';
+        } else if (item.kind === 'video') {
+          media = document.createElement('video');
+          media.src = item.url;
+          media.controls = true;
+          media.playsInline = true;
+          media.preload = 'metadata';
+          media.className = 'w-full h-24 object-cover bg-black';
+        } else {
+          media = document.createElement('div');
+          media.className = 'w-full h-24 flex items-center justify-center text-light-primary';
+          media.innerHTML = '<span class="material-symbols-outlined text-[36px]">' +
+            (item.kind === 'audio' ? 'audio_file' : 'description') + '</span>';
+        }
+        const meta = document.createElement('div');
+        meta.className = 'px-2 py-1.5';
+        const name = document.createElement('p');
+        name.className = 'text-label-sm font-semibold truncate text-light-on-surface dark:text-dark-on-surface';
+        name.textContent = item.file.name;
+        const size = document.createElement('p');
+        size.className = 'text-label-sm text-light-on-surface-variant';
+        size.textContent = formatFileSize(item.file.size);
+        const status = document.createElement('p');
+        status.className = 'text-label-sm text-light-primary';
+        status.dataset.attachmentItemStatus = item.id;
+        meta.append(name, size, status);
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.setAttribute('aria-label', 'Hapus ' + item.file.name);
+        remove.className = 'absolute top-1 right-1 w-7 h-7 rounded-full bg-black/60 text-white flex items-center justify-center cursor-pointer';
+        remove.innerHTML = '<span class="material-symbols-outlined text-[16px]">close</span>';
+        remove.onclick = () => window.removeAttachmentItem(item.id);
+        tile.append(media, meta, remove);
+        grid.appendChild(tile);
+      });
+      grid.removeAttribute('hidden');
     }
     panel.removeAttribute('hidden');
     if (input) input.placeholder = 'Tambah keterangan...';
   }
-  function setAttachmentPreview(file) {
-    const prev = window.__floweraAttachmentPreview;
-    if (prev?.url) URL.revokeObjectURL(prev.url);
-    if (!file) {
+  function setAttachmentItems(items) {
+    if (!items.length) {
       window.__floweraAttachmentPreview = null;
-      renderAttachmentPreview();
-      return;
+    } else {
+      window.__floweraAttachmentPreview = {
+        items,
+        // Back-compat single-file fields (layout guard, temp bubble).
+        file: items[0].file,
+        kind: items[0].kind,
+        url: items[0].url,
+        convId: Number(window.__floweraCurrentConvId || 0),
+      };
     }
-    window.__floweraAttachmentPreview = {
+    syncAttachmentInput();
+    renderAttachmentPreview();
+  }
+  function addAttachmentFiles(fileList, replace = false) {
+    const picked = Array.from(fileList || []);
+    if (!picked.length) return;
+    const existing = replace ? [] : attachmentItems();
+    if (replace) existing.forEach((prev) => URL.revokeObjectURL(prev.url));
+    const room = Math.max(0, MAX_ATTACHMENT_FILES - existing.length);
+    const accepted = picked.slice(0, room);
+    const items = existing.concat(accepted.map((file) => ({
+      id: 'att-' + Date.now() + '-' + Math.random().toString(36).slice(2),
       file,
       kind: attachmentKind(file),
       // Local object URL: preview works instantly, also for large
       // files that will go through chunked upload.
       url: URL.createObjectURL(file),
-      convId: Number(window.__floweraCurrentConvId || 0),
-    };
-    renderAttachmentPreview();
+    })));
+    setAttachmentItems(items);
+    if (picked.length > room) {
+      const sizeEl = document.getElementById('attachment-preview-size');
+      if (sizeEl) sizeEl.textContent += ' • hanya ' + MAX_ATTACHMENT_FILES + ' file pertama yang diambil';
+    }
   }
   window.updateAttachmentBadge = function (input) {
-    setAttachmentPreview(input.files?.[0] || null);
-    // Keep the keyboard/caption flow: focus caption without
-    // scrolling the page around.
+    const replace = !!window.__floweraAttachmentReplace;
+    window.__floweraAttachmentReplace = false;
+    addAttachmentFiles(input.files, replace);
     document.getElementById('message-input')?.focus({ preventScroll: true });
   };
-  window.replaceAttachment = function () {
+  window.addMoreAttachments = function () {
+    window.__floweraAttachmentReplace = false;
     document.getElementById('attachment-input')?.click();
   };
+  window.replaceAttachment = function () {
+    window.__floweraAttachmentReplace = true;
+    document.getElementById('attachment-input')?.click();
+  };
+  window.removeAttachmentItem = function (itemId) {
+    const items = attachmentItems();
+    const removed = items.find((item) => item.id === itemId);
+    if (removed) URL.revokeObjectURL(removed.url);
+    setAttachmentItems(items.filter((item) => item.id !== itemId));
+  };
   window.clearAttachmentPreview = function () {
+    attachmentItems().forEach((prev) => URL.revokeObjectURL(prev.url));
     const input = document.getElementById('attachment-input');
     if (input) input.value = '';
-    setAttachmentPreview(null);
+    setAttachmentItems([]);
     document.getElementById('message-input')?.focus({ preventScroll: true });
   };
   // Restore after SPA re-render / returning to this conversation:
-  // re-attach the kept file to the fresh input and show preview.
+  // re-attach the kept files to the fresh input and show preview.
   window.restoreAttachmentPreview = function () {
     const state = window.__floweraAttachmentPreview;
     const convId = Number(window.__floweraCurrentConvId || 0);
-    if (!state?.file || (state.convId && convId && state.convId !== convId)) {
+    if (!state?.items?.length || (state.convId && convId && state.convId !== convId)) {
       renderAttachmentPreview();
       return;
     }
-    const input = document.getElementById('attachment-input');
-    if (input && !input.files?.length) {
-      try {
-        const dt = new DataTransfer();
-        dt.items.add(state.file);
-        input.files = dt.files;
-      } catch (e) {}
-    }
+    syncAttachmentInput();
     renderAttachmentPreview();
   };
   window.__floweraFormatFileSize = formatFileSize;
-  // Confirmed send: drop kept file + revoke its object URL.
-  window.__floweraClearAttachmentState = function () { setAttachmentPreview(null); };
+  window.__floweraAttachmentItems = attachmentItems;
+  // Confirmed send of one file: drop it + revoke its object URL,
+  // keep the rest (failed files stay for retry).
+  window.__floweraRemoveSentAttachment = function (itemId) {
+    const items = attachmentItems();
+    const sent = items.find((item) => item.id === itemId);
+    if (sent) URL.revokeObjectURL(sent.url);
+    setAttachmentItems(items.filter((item) => item.id !== itemId));
+  };
+  window.__floweraClearAttachmentState = function () {
+    attachmentItems().forEach((prev) => URL.revokeObjectURL(prev.url));
+    setAttachmentItems([]);
+  };
   // Same inline-handler visibility fix for the other composer
   // helpers referenced from markup.
   window.clearReply = clearReply;
@@ -1805,235 +1912,261 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       }
     });
 
-    // Optimistic UI Send + Retry on failure
+    // Optimistic UI Send + Retry on failure.
+    // Multi-media: every picked file is its own message, sent in
+    // order with its own progress; caption/reply/mentions ride on
+    // the first file. One failure never blocks or repeats the rest:
+    // the failed bubble keeps a "Kirim ulang" for that file only.
     let isSendingMessage = false;
     msgForm?.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (isSendingMessage) return;
 
       const bodyVal = (msgInput?.value || '').trim();
-      const hasFile = document.getElementById('attachment-input')?.files?.length > 0;
-      if (!bodyVal && !hasFile) return;
+      const pickedItems = window.__floweraAttachmentItems
+        ? window.__floweraAttachmentItems().slice() : [];
+      if (!bodyVal && !pickedItems.length) return;
 
       isSendingMessage = true;
       const sendingConvId = currentConvId;
       const sendingBody = msgInput?.value || '';
-      // Capture the file BEFORE msgForm.reset() clears the input,
-      // otherwise attachedFile is always null and chunked upload
-      // never runs for large files.
-      const fileInput = document.getElementById('attachment-input');
-      const attachedFile = fileInput?.files?.[0] || null;
-      const formData = new FormData(msgForm);
-      // Idempotency key: a retry reuses this same FormData, so the
-      // server returns the original message instead of a duplicate.
       const mentionSelection = currentIsGroup
         ? currentMentionSelection(bodyVal) : { ids: [], all: false, mentions: [] };
-      mentionSelection.ids.forEach(id => formData.append('mentioned_user_ids[]', String(id)));
-      if (mentionSelection.all) formData.set('mention_all', '1');
-      formData.set('client_message_id',
-        (window.crypto?.randomUUID ? window.crypto.randomUUID() : 'web-' + Date.now() + '-' + Math.random().toString(36).slice(2)));
       const replyToIdVal = document.getElementById('reply-to-id')?.value || '';
       const replyState = replyToIdVal ? {
         id: Number(replyToIdVal),
         sender: document.getElementById('reply-sender')?.textContent || '',
         text: document.getElementById('reply-text')?.textContent || 'Lampiran',
       } : null;
-      const tempId = 'temp-' + Date.now();
-      const tempMsg = {
-        id: tempId,
-        is_mine: true,
-        sender_name: @json($user->name),
-        sender_initials: @json($user->initials),
-        sender_id: {{ $user->id }},
-        sender_avatar_url: @json($user->avatar_url),
-        sender_avatar_state: @json($user->avatar_state),
-        body: bodyVal || null,
-        reply_to: replyState ? { id: replyState.id, sender_name: replyState.sender, body: replyState.text } : null,
-        mentions: mentionSelection.mentions,
-        mentioned_user_ids: mentionSelection.ids,
-        mention_all: mentionSelection.all,
-        attachment_name: hasFile ? document.getElementById('attachment-input').files[0].name : null,
-        attachment_url: hasFile ? (window.__floweraAttachmentPreview?.url || null) : null,
-        attachment_type: hasFile ? (document.getElementById('attachment-input').files[0].type || '') : null,
-        time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace(':', '.'),
-        status: 'sending',
-      };
+      const actionUrl = msgForm.action;
+      const CHUNK_THRESHOLD = 10 * 1024 * 1024; // >10 MB: chunked upload
 
-      const tempEl = buildMessageElement(tempMsg);
-      feed.appendChild(tempEl);
+      const jobs = (pickedItems.length ? pickedItems : [null]).map((item, index) => ({
+        item,
+        index,
+        file: item?.file || null,
+        clientId: (window.crypto?.randomUUID ? window.crypto.randomUUID()
+          : 'web-' + Date.now() + '-' + Math.random().toString(36).slice(2)) + '-' + index,
+        done: false,
+        aborted: false,
+        abortController: null,
+        tempEl: null,
+        progressWrap: null,
+      }));
+
+      jobs.forEach((job) => {
+        const tempMsg = {
+          id: 'temp-' + Date.now() + '-' + job.index,
+          is_mine: true,
+          sender_name: @json($user->name),
+          sender_initials: @json($user->initials),
+          sender_id: {{ $user->id }},
+          sender_avatar_url: @json($user->avatar_url),
+          sender_avatar_state: @json($user->avatar_state),
+          body: job.index === 0 ? (bodyVal || null) : null,
+          reply_to: job.index === 0 && replyState
+            ? { id: replyState.id, sender_name: replyState.sender, body: replyState.text } : null,
+          mentions: job.index === 0 ? mentionSelection.mentions : [],
+          mentioned_user_ids: job.index === 0 ? mentionSelection.ids : [],
+          mention_all: job.index === 0 ? mentionSelection.all : false,
+          attachment_name: job.file ? job.file.name : null,
+          attachment_url: job.item ? job.item.url : null,
+          attachment_type: job.file ? (job.file.type || '') : null,
+          time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace(':', '.'),
+          status: 'sending',
+        };
+        job.tempEl = buildMessageElement(tempMsg);
+        if (job.file) {
+          const wrap = document.createElement('div');
+          wrap.className = 'mt-1.5 flex items-center gap-2 text-label-sm';
+          wrap.innerHTML = `<div class="flex-1 h-1.5 rounded-full bg-white/25 overflow-hidden"><div data-upload-bar class="h-full bg-white transition-all" style="width:0%"></div></div><span data-upload-pct>Menunggu…</span><button type="button" data-upload-cancel class="underline cursor-pointer">Batal</button>`;
+          job.tempEl.appendChild(wrap);
+          job.progressWrap = wrap;
+          wrap.querySelector('[data-upload-cancel]').onclick = () => {
+            job.aborted = true;
+            job.abortController?.abort();
+            job.tempEl.remove();
+          };
+        }
+        feed.appendChild(job.tempEl);
+      });
       scrollFeedToBottom(true);
 
       msgForm.reset();
       clearMentionSelection();
       if (msgInput) msgInput.style.height = 'auto';
-      // Keep the mobile keyboard open after sending (WhatsApp-style):
-      // refocus synchronously inside the submit gesture. The draft
-      // stays stored until the send is confirmed below.
+      // Keep the mobile keyboard open after sending (WhatsApp-style).
       msgInput?.focus();
       clearReply();
-      // Hide the preview while sending; the kept state is cleared
-      // (object URL revoked) only after a confirmed send, and the
-      // preview is restored if the upload fails or is cancelled.
       document.getElementById('attachment-preview')?.setAttribute('hidden', '');
       if (msgInput) msgInput.placeholder = 'Ketik pesan';
 
-      const CHUNK_THRESHOLD = 10 * 1024 * 1024; // >10 MB: chunked upload
+      const setProgress = (job, pct, label) => {
+        if (!job.progressWrap) return;
+        job.progressWrap.querySelector('[data-upload-bar]').style.width = pct + '%';
+        job.progressWrap.querySelector('[data-upload-pct]').textContent = label || (pct + '%');
+      };
+      const finishJob = (job, message) => {
+        job.done = true;
+        job.tempEl.remove();
+        if (job.item) window.__floweraRemoveSentAttachment?.(job.item.id);
+        if (message && appendMessage(message)) {
+          lastMsgId = Math.max(lastMsgId, message.id);
+          const item = document.querySelector(`.chat-list-item[data-conv-id="${sendingConvId}"]`);
+          if (item) {
+            const prevEl = item.querySelector('[data-last-preview]');
+            if (prevEl) prevEl.textContent = message.body || ('📎 ' + (message.attachment_name || 'Lampiran'));
+            const timeEl = item.querySelector('[data-last-time]');
+            if (timeEl) timeEl.textContent = message.time;
+            item.dataset.lastMessageId = message.id;
+            item.dataset.lastSenderId = {{ $user->id }};
+            const tick = item.querySelector('[data-list-tick]');
+            if (tick) delete tick.dataset.receiptState;
+            window.floweraSetListTick(item, message.receipt_state || 'sent', true);
+            item.parentElement?.prepend(item);
+          }
+        }
+      };
+      const failJob = (job, err) => {
+        const statusEl = job.tempEl.querySelector('[data-msg-status]');
+        if (statusEl) {
+          statusEl.innerHTML = `<span class="text-light-error-container text-label-sm flex items-center gap-1 cursor-pointer underline" title="Gagal mengirim ${job.file ? job.file.name : ''}">Gagal${job.file ? ' ' + job.file.name : ''} • Kirim ulang</span>`;
+          statusEl.onclick = async () => {
+            if (isSendingMessage) return;
+            isSendingMessage = true;
+            job.aborted = false;
+            statusEl.innerHTML = `<span class="material-symbols-outlined text-[15px] opacity-75">schedule</span>`;
+            try { await sendJob(job); } catch (e2) { failJob(job, e2); }
+            isSendingMessage = false;
+            afterJobs();
+          };
+        }
+        setProgress(job, 0, 'Gagal');
+      };
 
-      if (attachedFile && attachedFile.size > CHUNK_THRESHOLD) {
-        let aborted = false;
-        const abortController = new AbortController();
-        const statusEl = tempEl.querySelector('[data-msg-status]');
-        const progressWrap = document.createElement('div');
-        progressWrap.className = 'mt-1.5 flex items-center gap-2 text-label-sm';
-        progressWrap.innerHTML = `<div class="flex-1 h-1.5 rounded-full bg-white/25 overflow-hidden"><div data-chunk-bar class="h-full bg-white transition-all" style="width:0%"></div></div><span data-chunk-pct>0%</span><button type="button" data-chunk-cancel class="underline cursor-pointer">Batal</button>`;
-        tempEl.appendChild(progressWrap);
-        progressWrap.querySelector('[data-chunk-cancel]').onclick = () => {
-          aborted = true;
-          abortController.abort();
-          tempEl.remove();
-          if (replyState) setReply(replyState.id, replyState.sender, replyState.text);
-          window.restoreAttachmentPreview?.();
-          isSendingMessage = false;
+      const sendDirect = (job) => new Promise((resolve, reject) => {
+        const fd = new FormData();
+        if (job.index === 0) {
+          fd.append('body', sendingBody);
+          if (replyState) fd.append('reply_to_id', String(replyState.id));
+          mentionSelection.ids.forEach((id) => fd.append('mentioned_user_ids[]', String(id)));
+          if (mentionSelection.all) fd.append('mention_all', '1');
+        }
+        fd.append('client_message_id', job.clientId);
+        if (job.file) fd.append('attachment', job.file, job.file.name);
+        const xhr = new XMLHttpRequest();
+        job.abortController = { abort: () => xhr.abort() };
+        xhr.open('POST', actionUrl);
+        xhr.setRequestHeader('X-CSRF-TOKEN', csrfToken);
+        xhr.setRequestHeader('Accept', 'application/json');
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable) setProgress(job, Math.round((ev.loaded / ev.total) * 100));
         };
+        xhr.onload = () => {
+          let data = null;
+          try { data = JSON.parse(xhr.responseText); } catch (e) {}
+          if (xhr.status >= 200 && xhr.status < 300 && data?.message) resolve(data.message);
+          else reject(new Error(data?.error || data?.message || 'Send failed'));
+        };
+        xhr.onerror = () => reject(new Error('Send failed'));
+        xhr.onabort = () => reject(new Error('Dibatalkan'));
+        xhr.send(fd);
+      });
 
-        try {
-          const chunkSize = 2 * 1024 * 1024;
-          const totalChunks = Math.ceil(attachedFile.size / chunkSize);
-          const resumeKey = `flowera_upload_${currentConvId}_${attachedFile.name}_${attachedFile.size}_${attachedFile.lastModified}`;
-          let savedUploadId = null;
-          try { savedUploadId = localStorage.getItem(resumeKey); } catch (e) {}
-          const initRes = await fetch(`/uploads/chunked/${currentConvId}/init`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
-            body: JSON.stringify({
-              original_name: attachedFile.name,
-              mime_type: attachedFile.type || 'application/octet-stream',
-              total_size: attachedFile.size,
-              total_chunks: totalChunks,
-              caption: bodyVal || null,
-              mentioned_user_ids: mentionSelection.ids,
-              mention_all: mentionSelection.all,
-              reply_to_id: replyState ? replyState.id : null,
-              upload_id: savedUploadId || null,
-            }),
-            signal: abortController.signal,
-          });
-          const initData = await initRes.json();
-          if (!initRes.ok) throw new Error(initData.error || 'Gagal memulai upload');
-          try { localStorage.setItem(resumeKey, initData.upload_id); } catch (e) {}
-          const alreadyReceived = new Set(initData.received_chunks || []);
-
-          for (let i = 0; i < totalChunks; i++) {
-            if (aborted) return;
-            if (alreadyReceived.has(i)) {
-              const pct = Math.round(((i + 1) / totalChunks) * 100);
-              progressWrap.querySelector('[data-chunk-bar]').style.width = pct + '%';
-              progressWrap.querySelector('[data-chunk-pct]').textContent = pct + '%';
-              continue;
-            }
+      const sendChunked = async (job) => {
+        const file = job.file;
+        job.abortController = new AbortController();
+        const signal = job.abortController.signal;
+        const chunkSize = 2 * 1024 * 1024;
+        const totalChunks = Math.ceil(file.size / chunkSize);
+        const resumeKey = `flowera_upload_${sendingConvId}_${file.name}_${file.size}_${file.lastModified}`;
+        let savedUploadId = null;
+        try { savedUploadId = localStorage.getItem(resumeKey); } catch (e) {}
+        const initRes = await fetch(`/uploads/chunked/${sendingConvId}/init`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+          body: JSON.stringify({
+            original_name: file.name,
+            mime_type: file.type || 'application/octet-stream',
+            total_size: file.size,
+            total_chunks: totalChunks,
+            caption: job.index === 0 ? (bodyVal || null) : null,
+            mentioned_user_ids: job.index === 0 ? mentionSelection.ids : [],
+            mention_all: job.index === 0 ? mentionSelection.all : false,
+            reply_to_id: job.index === 0 && replyState ? replyState.id : null,
+            upload_id: savedUploadId || null,
+          }),
+          signal,
+        });
+        const initData = await initRes.json();
+        if (!initRes.ok) throw new Error(initData.error || 'Gagal memulai upload');
+        try { localStorage.setItem(resumeKey, initData.upload_id); } catch (e) {}
+        const alreadyReceived = new Set(initData.received_chunks || []);
+        for (let i = 0; i < totalChunks; i++) {
+          if (job.aborted) throw new Error('Dibatalkan');
+          if (!alreadyReceived.has(i)) {
             const start = i * chunkSize;
-            const blob = attachedFile.slice(start, Math.min(start + chunkSize, attachedFile.size));
             const fd = new FormData();
             fd.append('chunk_index', String(i));
-            fd.append('chunk', blob, 'chunk.part');
+            fd.append('chunk', file.slice(start, Math.min(start + chunkSize, file.size)), 'chunk.part');
             const cRes = await fetch(`/uploads/chunked/${initData.upload_id}/chunk`, {
               method: 'POST',
               headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
               body: fd,
-              signal: abortController.signal,
+              signal,
             });
             if (!cRes.ok) throw new Error('Gagal mengupload potongan ke-' + i);
-            const pct = Math.round(((i + 1) / totalChunks) * 100);
-            progressWrap.querySelector('[data-chunk-bar]').style.width = pct + '%';
-            progressWrap.querySelector('[data-chunk-pct]').textContent = pct + '%';
           }
-
-          const compRes = await fetch(`/uploads/chunked/${initData.upload_id}/complete`, {
-            method: 'POST',
-            headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
-            signal: abortController.signal,
-          });
-          const compData = await compRes.json();
-          if (!compRes.ok) throw new Error(compData.error || 'Gagal menggabungkan file');
-          try { localStorage.removeItem(resumeKey); } catch (e) {}
-          tempEl.remove();
-          window.__floweraClearAttachmentState?.();
-          clearDraft(sendingConvId);
-          if (compData.message) {
-            if (appendMessage(compData.message)) lastMsgId = Math.max(lastMsgId, compData.message.id);
-          }
-        } catch (err) {
-          if (!aborted && statusEl) {
-            statusEl.textContent = 'Gagal: ' + (err.message || 'Upload error');
-          }
-          // Caption draft survives a failed/cancelled upload.
-          if (sendingConvId === currentConvId && msgInput && !msgInput.value && sendingBody) {
-            msgInput.value = sendingBody;
-            saveDraft(sendingConvId);
-            resizeComposer();
-          }
-          if (!aborted) {
-            if (replyState && sendingConvId === currentConvId) setReply(replyState.id, replyState.sender, replyState.text);
-            window.restoreAttachmentPreview?.();
-          }
-        } finally {
-          isSendingMessage = false;
+          setProgress(job, Math.round(((i + 1) / totalChunks) * 100));
         }
-        return;
-      }
-
-      const sendRequest = async () => {
-        try {
-          const res = await fetch(msgForm.action, {
-            method: 'POST',
-            headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
-            body: formData,
-          });
-          if (!res.ok) throw new Error('Send failed');
-          const data = await res.json();
-          if (data.message) {
-            window.__floweraClearAttachmentState?.();
-            clearDraft(sendingConvId);
-            tempEl.remove();
-            if (appendMessage(data.message)) lastMsgId = Math.max(lastMsgId, data.message.id);
-            const item = document.querySelector(`.chat-list-item[data-conv-id="${currentConvId}"]`);
-            if (item) {
-              const prevEl = item.querySelector('[data-last-preview]');
-              if (prevEl) prevEl.textContent = data.message.body || ('📎 ' + (data.message.attachment_name || 'Lampiran'));
-              const timeEl = item.querySelector('[data-last-time]');
-              if (timeEl) timeEl.textContent = data.message.time;
-              item.dataset.lastMessageId = data.message.id;
-              item.dataset.lastSenderId = {{ $user->id }};
-              const tick = item.querySelector('[data-list-tick]');
-              if (tick) delete tick.dataset.receiptState;
-              window.floweraSetListTick(item, data.message.receipt_state || 'sent', true);
-              item.parentElement?.prepend(item);
-            }
-          }
-        } catch (err) {
-          // Draft is only cleared on success; on failure the text is
-          // still stored and put back if the composer is empty.
-          if (sendingConvId === currentConvId && msgInput && !msgInput.value && sendingBody) {
-            msgInput.value = sendingBody;
-            saveDraft(sendingConvId);
-            resizeComposer();
-          }
-          if (replyState && sendingConvId === currentConvId) setReply(replyState.id, replyState.sender, replyState.text);
-          window.restoreAttachmentPreview?.();
-          const statusEl = tempEl.querySelector('[data-msg-status]');
-          if (statusEl) {
-            statusEl.innerHTML = `<span class="text-light-error-container text-label-sm flex items-center gap-1 cursor-pointer underline" title="Gagal mengirim">Gagal • Kirim ulang</span>`;
-            statusEl.onclick = () => {
-              statusEl.innerHTML = `<span class="material-symbols-outlined text-[15px] opacity-75">schedule</span>`;
-              sendRequest();
-            };
-          }
-        } finally {
-          isSendingMessage = false;
-        }
+        const compRes = await fetch(`/uploads/chunked/${initData.upload_id}/complete`, {
+          method: 'POST',
+          headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+          signal,
+        });
+        const compData = await compRes.json();
+        if (!compRes.ok) throw new Error(compData.error || 'Gagal menggabungkan file');
+        try { localStorage.removeItem(resumeKey); } catch (e) {}
+        return compData.message;
       };
 
-      await sendRequest();
+      const sendJob = async (job) => {
+        setProgress(job, 0, '0%');
+        const message = (job.file && job.file.size > CHUNK_THRESHOLD)
+          ? await sendChunked(job) : await sendDirect(job);
+        finishJob(job, message);
+      };
+
+      const afterJobs = () => {
+        const remaining = jobs.filter((job) => !job.done && !job.aborted);
+        if (!remaining.length) {
+          clearDraft(sendingConvId);
+          window.__floweraClearAttachmentState?.();
+          return;
+        }
+        // Some files failed: caption draft + reply + remaining
+        // preview come back so only the failures need a retry.
+        if (sendingConvId === currentConvId && msgInput && !msgInput.value && sendingBody) {
+          msgInput.value = sendingBody;
+          saveDraft(sendingConvId);
+          resizeComposer();
+        }
+        if (replyState && sendingConvId === currentConvId) {
+          setReply(replyState.id, replyState.sender, replyState.text);
+        }
+        window.restoreAttachmentPreview?.();
+      };
+
+      for (const job of jobs) {
+        if (job.aborted) continue;
+        try {
+          await sendJob(job);
+        } catch (err) {
+          if (!job.aborted) failJob(job, err);
+        }
+      }
+      isSendingMessage = false;
+      afterJobs();
     });
 
     // Avatar <img> over initials; onerror removes the img so the

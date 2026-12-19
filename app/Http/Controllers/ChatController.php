@@ -353,6 +353,10 @@ class ChatController extends Controller
                 \Illuminate\Validation\Rule::exists('messages', 'id')
                     ->where('conversation_id', $conversation->id)],
             'attachment' => ['nullable', 'file', 'max:10240'],
+            // Multi-media send: up to 20 files in one request, each
+            // becomes its own message (caption/reply on the first).
+            'attachments' => ['nullable', 'array', 'max:20'],
+            'attachments.*' => ['file', 'max:10240'],
             'client_message_id' => ['nullable', 'string', 'max:128'],
             'mentioned_user_ids' => ['nullable', 'array', 'max:100'],
             'mentioned_user_ids.*' => ['integer'],
@@ -374,78 +378,79 @@ class ChatController extends Controller
             return redirect()->route('chat.show', $conversation);
         }
 
-        if (empty(trim((string) ($data['body'] ?? ''))) && ! $request->hasFile('attachment')) {
+        $files = collect($request->file('attachments') ?: [])
+            ->when($request->hasFile('attachment'), fn ($c) => $c->push($request->file('attachment')))
+            ->values();
+
+        if (empty(trim((string) ($data['body'] ?? ''))) && $files->isEmpty()) {
             return $this->errorResponse($request, 'Pesan atau lampiran tidak boleh kosong.');
         }
 
-        $attachmentData = [];
-        if ($request->hasFile('attachment')) {
-            $file = $request->file('attachment');
-            $path = $file->store('attachments', 'public');
-            $attachmentData = [
-                'attachment_path' => $path,
-                'attachment_name' => $file->getClientOriginalName(),
-                'attachment_type' => $file->getMimeType(),
-                'attachment_size' => $file->getSize(),
-            ];
-        }
-
-        try {
-            $message = Message::create(array_merge([
-                'conversation_id' => $conversation->id,
-                'sender_id' => $user->id,
-                'reply_to_id' => $data['reply_to_id'] ?? null,
-                'client_message_id' => $data['client_message_id'] ?? null,
-                'body' => trim((string) ($data['body'] ?? '')) ?: null,
-            ], $attachmentData));
-        } catch (\Illuminate\Database\QueryException $e) {
-            // Concurrent retry won the unique index: return its message.
-            $existing = Message::existingForClientId($user->id, $data['client_message_id'] ?? null);
-            if (! $existing) {
-                throw $e;
+        // Each file is its own message, in order. Caption, reply
+        // quote and mentions ride on the first message only
+        // (WhatsApp-style album caption).
+        $formattedMessages = [];
+        foreach (($files->isEmpty() ? [null] : $files->all()) as $index => $file) {
+            $attachmentData = [];
+            if ($file) {
+                $attachmentData = [
+                    'attachment_path' => $file->store('attachments', 'public'),
+                    'attachment_name' => $file->getClientOriginalName(),
+                    'attachment_type' => $file->getMimeType(),
+                    'attachment_size' => $file->getSize(),
+                ];
             }
-            if ($request->expectsJson()) {
-                return response()->json(['ok' => true, 'duplicate' => true,
-                    'message' => $this->formatMessage($existing, $user->id)]);
+            $clientId = $data['client_message_id'] ?? null;
+            if ($clientId && $index > 0) {
+                $clientId .= '-' . ($index + 1);
+            }
+            try {
+                $message = Message::create(array_merge([
+                    'conversation_id' => $conversation->id,
+                    'sender_id' => $user->id,
+                    'reply_to_id' => $index === 0 ? ($data['reply_to_id'] ?? null) : null,
+                    'client_message_id' => $clientId,
+                    'body' => $index === 0 ? (trim((string) ($data['body'] ?? '')) ?: null) : null,
+                ], $attachmentData));
+            } catch (\Illuminate\Database\QueryException $e) {
+                $existing = Message::existingForClientId($user->id, $clientId);
+                if (! $existing) {
+                    throw $e;
+                }
+                $message = $existing;
             }
 
-            return redirect()->route('chat.show', $conversation);
+            $conversation->participantRecords()
+                ->where('user_id', '!=', $user->id)
+                ->increment('unread_count');
+            MessageMentions::record(
+                $message,
+                $conversation,
+                $index === 0 ? ($data['mentioned_user_ids'] ?? null) : null,
+                $index === 0 && isset($data['mention_all']) ? (bool) $data['mention_all'] : null,
+            );
+            MessageReceipts::markDeliveredIfRecipientOnline($conversation, $message);
+            $message->load(['sender', 'replyTo.sender']);
+            $formatted = $this->formatMessage($message, $user->id);
+            $formattedMessages[] = $formatted;
+            try {
+                broadcast(new MessageSent($conversation, $message, $formatted))->toOthers();
+            } catch (\Throwable $e) {
+            }
+            app()->terminating(function () use ($message, $conversation, $user) {
+                \App\Services\MuseWebhook::messageCreated($message, $conversation, $user);
+                app(\App\Services\WebPushService::class)
+                    ->sendNewMessageNotification($conversation, $message, $user);
+            });
         }
-
         $conversation->update(['last_message_at' => now()]);
-
-        // Increment unread_count for other participants
-        $conversation->participantRecords()
-            ->where('user_id', '!=', $user->id)
-            ->increment('unread_count');
-
-        MessageMentions::record(
-            $message,
-            $conversation,
-            $data['mentioned_user_ids'] ?? null,
-            isset($data['mention_all']) ? (bool) $data['mention_all'] : null,
-        );
-        MessageReceipts::markDeliveredIfRecipientOnline($conversation, $message);
-        $message->load(['sender', 'replyTo.sender']);
-        $formatted = $this->formatMessage($message, $user->id);
-
-        try {
-            broadcast(new MessageSent($conversation, $message, $formatted))->toOthers();
-        } catch (\Throwable $e) {
-        }
-
-        // Webhook + WebPush run after the response is sent, so a slow
-        // receiver/push service never delays the sender.
-        app()->terminating(function () use ($message, $conversation, $user) {
-            \App\Services\MuseWebhook::messageCreated($message, $conversation, $user);
-            app(\App\Services\WebPushService::class)
-                ->sendNewMessageNotification($conversation, $message, $user);
-        });
+        $formatted = $formattedMessages[0];
 
         if ($request->expectsJson()) {
             return response()->json([
                 'ok' => true,
                 'message' => $formatted,
+                'messages' => $formattedMessages,
             ]);
         }
 

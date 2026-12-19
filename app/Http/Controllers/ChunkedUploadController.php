@@ -315,7 +315,11 @@ class ChunkedUploadController extends Controller
         }
 
         $request->validate([
-            'file' => ['required', 'file', 'max:' . (int) (self::MAX_TOTAL_SIZE / 1024)],
+            'file' => ['nullable', 'file', 'max:' . (int) (self::MAX_TOTAL_SIZE / 1024)],
+            // Multi-media: up to 20 files in one request (files[]),
+            // each becomes its own message, caption/reply on first.
+            'files' => ['nullable', 'array', 'max:20'],
+            'files.*' => ['file', 'max:' . (int) (self::MAX_TOTAL_SIZE / 1024)],
             'caption' => ['nullable', 'string', 'max:5000'],
             'mentioned_user_ids' => ['nullable', 'array', 'max:100'],
             'mentioned_user_ids.*' => ['integer'],
@@ -325,30 +329,39 @@ class ChunkedUploadController extends Controller
                     ->where('conversation_id', $conversation->id)],
         ]);
 
-        $file = $request->file('file');
+        $files = collect($request->file('files') ?: [])
+            ->when($request->hasFile('file'), fn ($c) => $c->push($request->file('file')))
+            ->values();
+        if ($files->isEmpty()) {
+            return response()->json(['error' => 'file atau files[] wajib dikirim.'], 422);
+        }
+
         $attachDir = storage_path('app/public/attachments');
         File::ensureDirectoryExists($attachDir);
-        $randomName = Str::uuid() . '.bin';
-        $file->move($attachDir, $randomName);
-
-        $formatted = $this->createAttachmentMessage(
-            $conversation,
-            $user,
-            "attachments/{$randomName}",
-            $file->getClientOriginalName(),
-            mime_content_type("{$attachDir}/{$randomName}") ?: 'application/octet-stream',
-            filesize("{$attachDir}/{$randomName}"),
-            $request->input('caption'),
-            $request->input('reply_to_id') ? (int) $request->input('reply_to_id') : null,
-            true,
-            $request->input('mentioned_user_ids'),
-            $request->has('mention_all') ? $request->boolean('mention_all') : null,
-        );
+        $formattedMessages = [];
+        foreach ($files as $index => $file) {
+            $randomName = Str::uuid() . '.bin';
+            $file->move($attachDir, $randomName);
+            $formattedMessages[] = $this->createAttachmentMessage(
+                $conversation,
+                $user,
+                "attachments/{$randomName}",
+                $file->getClientOriginalName(),
+                mime_content_type("{$attachDir}/{$randomName}") ?: 'application/octet-stream',
+                filesize("{$attachDir}/{$randomName}"),
+                $index === 0 ? $request->input('caption') : null,
+                $index === 0 && $request->input('reply_to_id') ? (int) $request->input('reply_to_id') : null,
+                true,
+                $index === 0 ? $request->input('mentioned_user_ids') : null,
+                $index === 0 && $request->has('mention_all') ? $request->boolean('mention_all') : null,
+            );
+        }
 
         return response()->json([
             'ok' => true,
-            'id' => $formatted['id'],
-            'message' => $formatted,
+            'id' => $formattedMessages[0]['id'],
+            'message' => $formattedMessages[0],
+            'messages' => $formattedMessages,
         ], 201);
     }
 
