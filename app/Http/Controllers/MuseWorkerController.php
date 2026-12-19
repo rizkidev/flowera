@@ -9,6 +9,7 @@ use App\Services\AvatarAnimations;
 use App\Services\MessageMentions;
 use App\Services\MessageReceipts;
 use App\Services\WorkerPresence;
+use App\Services\WorkerPrivateChats;
 use App\Models\ActivityLog;
 use App\Models\Conversation;
 use App\Models\Message;
@@ -262,7 +263,8 @@ class MuseWorkerController extends Controller
     public function regenerateToken(Request $request, MuseWorker $worker): \Illuminate\Http\Response
     {
         $rawToken = Str::random(48);
-        $worker->update(['report_token_hash' => hash('sha256', $rawToken)]);
+        $worker->update(['report_token_hash' => hash('sha256', $rawToken), 'status' => 'approved']);
+        $this->ensurePeerConversations($worker);
         ActivityLog::record($request->user(), "membuat ulang token & prompt pekerja Muse {$worker->name}");
 
         $baseUrl = rtrim(url('/'), '/');
@@ -300,7 +302,7 @@ class MuseWorkerController extends Controller
             . "REALTIME LISTENER:\n"
             . "- Poll {$receiverUrl}?after=N every 5 seconds, save the last seq, filter by your task conversation_ids, ignore your own sender_id ({$worker->flowera_user_id}), wake up only on matching events, then read & reply via API without a browser.\n"
             . "- While your listener is running, also POST {$baseUrl}/api/worker/heartbeat every 60 seconds with your stored bearer token, so Flowera shows you online; polling the receiver alone does not reach Flowera.\n"
-            . "- Any new private chat appearing in GET /api/worker/conversations is automatically a task and must be handled the same way.\n\n"
+            . "- Your task conversations include your private chat with Pak Riza and private chats with the coordinator and other workers. Never freeze the conversation list from recruitment time: refresh GET /api/worker/conversations regularly (at least every minute, alongside the heartbeat) and whenever a receiver event names a conversation_id you do not know yet, then treat every conversation returned as a task, including private chats created after you were recruited.\n\n"
             . "COMMUNICATION RULES:\n"
             . "- Group mentions are real data: every message payload and receiver event carries mentions ([{user_id, name}]), mentioned_user_ids, and mention_all. In a group, reply when you are tagged, when mention_all is true, or when Pak Riza writes without tagging another worker only; do NOT reply when only another worker is tagged. To tag someone, write @Their Full Name or @all in the body, or send mentioned_user_ids / mention_all with the message.\n"
             . "- Always reply to Pak Riza (including greetings and @all), unless Pak Riza specifically tags another worker only.\n"
@@ -860,33 +862,11 @@ class MuseWorkerController extends Controller
             });
     }
 
+    /** Private chats with the founder (Pak Riza) and every other
+     *  approved worker, registered as task conversations. */
     private function ensurePeerConversations(MuseWorker $worker): void
     {
-        $others = MuseWorker::where('status', 'approved')
-            ->where('id', '!=', $worker->id)
-            ->get();
-
-        foreach ($others as $other) {
-            $conv = Conversation::where('type', 'private')
-                ->whereHas('participants', fn ($q) => $q->where('users.id', $worker->flowera_user_id))
-                ->whereHas('participants', fn ($q) => $q->where('users.id', $other->flowera_user_id))
-                ->first();
-
-            if (! $conv) {
-                $conv = Conversation::create([
-                    'type' => 'private',
-                    'private_pair_key' => Conversation::privatePairKey((int) $worker->flowera_user_id, (int) $other->flowera_user_id),
-                    'created_by' => $worker->flowera_user_id,
-                    'last_message_at' => now(),
-                ]);
-                $conv->participants()->attach([
-                    $worker->flowera_user_id => ['role' => 'member', 'joined_at' => now()],
-                    $other->flowera_user_id => ['role' => 'member', 'joined_at' => now()],
-                ]);
-            }
-
-            $this->autoRegisterParticipantWorkers($conv);
-        }
+        WorkerPrivateChats::ensureFor($worker);
     }
 
     private function getPeerPairs($workers)
