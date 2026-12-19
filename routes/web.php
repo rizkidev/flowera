@@ -152,6 +152,7 @@ Route::middleware('throttle:60,1')
         Route::post('/users', [WorkerAdminController::class, 'storeUser'])->name('users.store');
         Route::get('/users/{target}', [WorkerAdminController::class, 'showUser'])->name('users.show');
         Route::patch('/users/{target}', [WorkerAdminController::class, 'updateUser'])->name('users.update');
+        Route::delete('/users/{target}', [WorkerAdminController::class, 'destroyUser'])->name('users.destroy');
         Route::post('/users/{target}/approve', [WorkerAdminController::class, 'approveUser'])->name('users.approve');
         Route::post('/users/{target}/suspend', [WorkerAdminController::class, 'suspendUser'])->name('users.suspend');
         Route::post('/users/{target}/activate', [WorkerAdminController::class, 'activateUser'])->name('users.activate');
@@ -172,6 +173,7 @@ Route::middleware('throttle:60,1')
         Route::post('/workers/{worker}/reject', [WorkerAdminController::class, 'rejectWorker'])->name('workers.reject');
         Route::post('/workers/{worker}/disable', [WorkerAdminController::class, 'disableWorker'])->name('workers.disable');
         Route::post('/workers/{worker}/enable', [WorkerAdminController::class, 'enableWorker'])->name('workers.enable');
+        Route::delete('/workers/{worker}', [WorkerAdminController::class, 'destroyWorker'])->name('workers.destroy');
         Route::post('/workers/{worker}/regenerate-token', [WorkerAdminController::class, 'regenerateWorkerToken'])->name('workers.regenerate-token');
         Route::post('/workers/{worker}/conversations', [WorkerAdminController::class, 'assignWorkerConversation'])->name('workers.conversations.assign');
         Route::delete('/workers/{worker}/conversations/{conversation}', [WorkerAdminController::class, 'unassignWorkerConversation'])->name('workers.conversations.unassign');

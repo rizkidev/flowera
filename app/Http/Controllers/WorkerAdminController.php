@@ -43,6 +43,10 @@ class WorkerAdminController extends Controller
 {
     private const ADMIN_ROLES = ['co_admin', 'super_admin', 'founder'];
 
+    /** Tombstone user that inherits group messages of deleted users
+     *  so group history survives a permanent deletion. */
+    private const DELETED_USER_EMAIL = 'deleted-user@flowera.invalid';
+
     // ------------------------------------------------------------------
     // Summary
     // ------------------------------------------------------------------
@@ -101,7 +105,7 @@ class WorkerAdminController extends Controller
             return $error;
         }
 
-        $query = User::query()->orderBy('name');
+        $query = User::query()->where('email', '!=', self::DELETED_USER_EMAIL)->orderBy('name');
         if ($search = trim((string) $request->query('search', ''))) {
             $query->where(fn (Builder $q) => $q
                 ->where('name', 'like', "%{$search}%")
@@ -218,6 +222,23 @@ class WorkerAdminController extends Controller
             'user' => $this->userPayload($target, true),
             'uploaded_states' => $uploadedStates,
         ]);
+    }
+
+
+    /**
+     * Permanently delete a user (and its Muse worker, if any) so the
+     * name/email can be recruited again. Requires confirm=true.
+     * Private chats with the user are deleted; group messages are
+     * kept under a "Pengguna Terhapus" tombstone sender.
+     */
+    public function destroyUser(Request $request, User $target): JsonResponse
+    {
+        [, $user, $error] = $this->guard($request);
+        if ($error) {
+            return $error;
+        }
+
+        return $this->deleteUserPermanently($request, $user, $target);
     }
 
     private function setUserSuspended(Request $request, User $target, bool $suspend): JsonResponse
@@ -661,6 +682,27 @@ class WorkerAdminController extends Controller
                 $data['task_description'] ?? 'Help with FlowEra team operations and coordination.'
             ),
         ]);
+    }
+
+
+    /**
+     * Permanently delete a Muse worker together with its Flowera
+     * user, so the same name can be recruited again on a new
+     * account. Requires confirm=true.
+     */
+    public function destroyWorker(Request $request, MuseWorker $worker): JsonResponse
+    {
+        [, $user, $error] = $this->guard($request);
+        if ($error) {
+            return $error;
+        }
+
+        $target = $worker->user;
+        if (! $target) {
+            return $this->fail('Pekerja ini tidak punya user Flowera.', 422);
+        }
+
+        return $this->deleteUserPermanently($request, $user, $target);
     }
 
     public function assignWorkerConversation(Request $request, MuseWorker $worker): JsonResponse
@@ -1167,6 +1209,139 @@ class WorkerAdminController extends Controller
     /**
      * @return array{0: ?MuseWorker, 1: ?User, 2: ?JsonResponse}
      */
+
+    private function deleteUserPermanently(Request $request, User $actor, User $target): JsonResponse
+    {
+        if (! $request->boolean('confirm')) {
+            return $this->fail('Penghapusan permanen tidak bisa dibatalkan; kirim confirm=true bila memang disengaja.', 422);
+        }
+        if ($target->id === $actor->id) {
+            return $this->fail('Tidak dapat menghapus akun Anda sendiri.', 422);
+        }
+        if (strtolower((string) $target->role) === 'founder') {
+            return $this->fail('Akun founder tidak dapat dihapus.', 422);
+        }
+        if ($target->email === self::DELETED_USER_EMAIL) {
+            return $this->fail('User penanda pengguna terhapus tidak dapat dihapus.', 422);
+        }
+
+        $targetId = $target->id;
+        $targetName = $target->name;
+        $workers = Schema::hasTable('muse_workers')
+            ? MuseWorker::where('flowera_user_id', $targetId)->get()
+            : collect();
+        $workerIds = $workers->pluck('id')->all();
+        $workerNames = $workers->pluck('name')->all();
+
+        // Files removed after the database transaction commits.
+        $files = [];
+        if ($target->avatar_path) {
+            $files[] = $target->avatar_path;
+        }
+        foreach ((array) $target->avatar_animations as $path) {
+            if (is_string($path) && $path !== '') {
+                $files[] = $path;
+            }
+        }
+
+        $stats = DB::transaction(function () use ($actor, $target, $targetId, $workerIds, $workerNames, &$files) {
+            // Private chats involving the user go away entirely,
+            // including their messages and attachment files.
+            $privateIds = Conversation::where('type', 'private')
+                ->whereHas('participants', fn (Builder $q) => $q->where('users.id', $targetId))
+                ->pluck('id');
+            if ($privateIds->isNotEmpty()) {
+                $files = array_merge($files, Message::whereIn('conversation_id', $privateIds)
+                    ->whereNotNull('attachment_path')
+                    ->pluck('attachment_path')->all());
+                Conversation::whereIn('id', $privateIds)->delete();
+            }
+
+            // Group/other conversations the user created survive;
+            // ownership moves to the admin performing the deletion
+            // (created_by would otherwise cascade-delete them).
+            Conversation::where('created_by', $targetId)
+                ->update(['created_by' => $actor->id]);
+
+            // Remaining messages (group history) keep their place
+            // under a tombstone sender instead of vanishing.
+            $preserved = Message::where('sender_id', $targetId)->count();
+            if ($preserved > 0) {
+                $tombstone = User::firstOrCreate(
+                    ['email' => self::DELETED_USER_EMAIL],
+                    [
+                        'name' => 'Pengguna Terhapus',
+                        'password' => Hash::make(Str::random(48)),
+                        'role' => 'staff',
+                        'status' => 'suspended',
+                        'division' => null,
+                        'job_title' => null,
+                    ]
+                );
+                Message::where('sender_id', $targetId)
+                    ->update(['sender_id' => $tombstone->id]);
+            }
+
+            // Token reports of the worker(s), including legacy rows
+            // that only carry the worker name.
+            $tokenUsages = 0;
+            if (Schema::hasTable('token_usages')) {
+                $tokenUsages = TokenUsage::query()
+                    ->where(function (Builder $q) use ($workerIds, $workerNames) {
+                        if ($workerIds !== []) {
+                            $q->whereIn('worker_id', $workerIds);
+                        }
+                        if ($workerNames !== []) {
+                            $q->orWhere(fn (Builder $legacy) => $legacy
+                                ->whereNull('worker_id')
+                                ->whereIn('worker_name', $workerNames));
+                        }
+                    })
+                    ->delete();
+            }
+
+            if (Schema::hasTable('muse_worker_private_conversations')) {
+                DB::table('muse_worker_private_conversations')
+                    ->where('target_user_id', $targetId)
+                    ->when($workerIds !== [], fn ($q) => $q->orWhereIn('muse_worker_id', $workerIds))
+                    ->delete();
+            }
+            if (Schema::hasTable('sessions')) {
+                DB::table('sessions')->where('user_id', $targetId)->delete();
+            }
+
+            // Cascades remove the worker row, participant pivots,
+            // worker conversation assignments, mentions, settings,
+            // push subscriptions and pairing codes.
+            $target->delete();
+
+            return [
+                'private_conversations_deleted' => $privateIds->count(),
+                'group_messages_preserved' => $preserved,
+                'token_usages_deleted' => $tokenUsages,
+            ];
+        });
+
+        foreach (array_unique($files) as $path) {
+            if (is_string($path) && $path !== '') {
+                Storage::disk('public')->delete($path);
+            }
+        }
+        Storage::disk('public')->deleteDirectory("avatars/animations/{$targetId}");
+
+        $this->log($actor, "menghapus permanen pengguna {$targetName} (#{$targetId}) lewat API admin",
+            'Worker: ' . ($workerIds === [] ? '-' : implode(',', $workerIds)));
+
+        return $this->json([
+            'ok' => true,
+            'deleted' => [
+                'user_id' => $targetId,
+                'name' => $targetName,
+                'worker_ids' => $workerIds,
+            ] + $stats,
+        ]);
+    }
+
     private function guard(Request $request): array
     {
         $worker = $this->authenticateWorker($request);
