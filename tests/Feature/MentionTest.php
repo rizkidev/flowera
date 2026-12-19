@@ -91,6 +91,12 @@ class MentionTest extends TestCase
             ->assertOk()
             ->assertJsonPath('conversations.0.mention_unread_count', 1);
 
+        // Server-rendered list shows "@" badge, never raw Blade syntax.
+        $this->actingAs($anto)->get('/chat')
+            ->assertOk()
+            ->assertSee('data-mention-badge', false)
+            ->assertDontSee('{{ $mentionUnread', false);
+
         // Opening/reading the room clears it.
         $this->actingAs($anto)->postJson("/chat/{$group->id}/read")->assertOk();
         $this->assertSame(0, $this->mentionCount($anto, $group));

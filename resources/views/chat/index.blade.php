@@ -180,7 +180,7 @@
                   <span class="material-symbols-outlined text-[15px] text-light-on-surface-variant">volume_off</span>
                 @endif
                 @if($mentionUnread > 0)
-                  <span data-mention-badge title="Anda disebut dalam {{ $mentionUnread }} pesan" class="min-w-[20px] h-5 px-1.5 rounded-full bg-light-error-container text-light-on-error-container text-label-md font-bold flex items-center justify-center">@{{ $mentionUnread > 1 ? $mentionUnread : '' }}</span>
+                  <span data-mention-badge title="Anda disebut dalam {{ $mentionUnread }} pesan" class="min-w-[20px] h-5 px-1.5 rounded-full bg-light-error-container text-light-on-error-container text-label-md font-bold flex items-center justify-center">{{ '@' . ($mentionUnread > 1 ? $mentionUnread : '') }}</span>
                 @endif
                 @if($unread > 0)
                   <span data-unread-badge class="min-w-[20px] h-5 px-1.5 rounded-full bg-light-primary-container text-light-on-primary text-label-md flex items-center justify-center tabular-nums">{{ $unread }}</span>
