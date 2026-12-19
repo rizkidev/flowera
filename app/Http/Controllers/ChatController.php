@@ -362,7 +362,7 @@ class ChatController extends Controller
             // WhatsApp album: parallel per-file sends share one
             // album_id; position keeps the picked order.
             'album_id' => ['nullable', 'string', 'max:64'],
-            'album_position' => ['nullable', 'integer', 'min:0', 'max:19'],
+            'album_position' => ['nullable', 'integer', 'min:0', 'max:99'],
             'album_total' => ['nullable', 'integer', 'min:1', 'max:100'],
             'mentioned_user_ids' => ['nullable', 'array', 'max:100'],
             'mentioned_user_ids.*' => ['integer'],

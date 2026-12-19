@@ -2238,7 +2238,8 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
           overlay.type = 'button';
           overlay.dataset.tileFailed = '1';
           overlay.className = 'absolute inset-0 bg-black/60 text-white text-label-sm flex flex-col items-center justify-center gap-1 cursor-pointer z-10';
-          overlay.innerHTML = '<span class="material-symbols-outlined">error</span>Gagal • Kirim ulang';
+          overlay.innerHTML = '<span class="material-symbols-outlined">error</span><span data-tile-error class="px-2 text-center"></span>Gagal • Kirim ulang';
+          overlay.querySelector('[data-tile-error]').textContent = err?.message || 'Upload gagal';
           overlay.onclick = async () => {
             if (job.retrying) return;
             job.retrying = true;
@@ -2252,7 +2253,8 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         } else if (!tile) {
           const statusEl = tempEl.querySelector('[data-msg-status]');
           if (statusEl) {
-            statusEl.innerHTML = `<span class="text-light-error-container text-label-sm cursor-pointer underline">Gagal • Kirim ulang</span>`;
+            statusEl.innerHTML = `<span class="text-light-error-container text-label-sm cursor-pointer underline"></span>`;
+            statusEl.firstElementChild.textContent = (err?.message || 'Upload gagal') + ' • Kirim ulang';
             statusEl.onclick = async () => {
               try { await sendJob(job); } catch (e2) { failJob(job, e2); }
               afterJobs();
@@ -2288,9 +2290,16 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
           let data = null;
           try { data = JSON.parse(xhr.responseText); } catch (e) {}
           if (xhr.status >= 200 && xhr.status < 300 && data?.message) resolve(data.message);
-          else reject(new Error(data?.error || data?.message || 'Send failed'));
+          else {
+            const detail = data?.error
+              || (data?.errors ? Object.values(data.errors).flat()[0] : null)
+              || (xhr.status === 413 ? 'File terlalu besar untuk sekali kirim di hosting ini.' : null)
+              || (xhr.status === 419 ? 'Sesi kedaluwarsa, muat ulang halaman lalu coba lagi.' : null)
+              || data?.message || ('Gagal mengirim (HTTP ' + xhr.status + ')');
+            reject(new Error(detail));
+          }
         };
-        xhr.onerror = () => reject(new Error('Send failed'));
+        xhr.onerror = () => reject(new Error('Koneksi terputus saat mengirim, coba lagi.'));
         xhr.onabort = () => reject(new Error('Dibatalkan'));
         xhr.send(fd);
       });
@@ -2299,64 +2308,122 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         const file = job.file;
         job.abortController = new AbortController();
         const signal = job.abortController.signal;
-        const chunkSize = 2 * 1024 * 1024;
+        // 1 MiB chunks stay under shared-hosting PHP upload limits.
+        const chunkSize = 1024 * 1024;
         const totalChunks = Math.ceil(file.size / chunkSize);
         const resumeKey = `flowera_upload_${sendingConvId}_${file.name}_${file.size}_${file.lastModified}`;
         let savedUploadId = null;
         try { savedUploadId = localStorage.getItem(resumeKey); } catch (e) {}
-        const initRes = await fetch(`/uploads/chunked/${sendingConvId}/init`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
-          body: JSON.stringify({
-            original_name: file.name,
-            mime_type: file.type || 'application/octet-stream',
-            total_size: file.size,
-            total_chunks: totalChunks,
-            caption: job.index === 0 ? (bodyVal || null) : null,
-            mentioned_user_ids: job.index === 0 ? mentionSelection.ids : [],
-            mention_all: job.index === 0 ? mentionSelection.all : false,
-            reply_to_id: job.index === 0 && replyState ? replyState.id : null,
-            album_id: albumId,
-            album_position: albumId ? job.index : null,
-            album_total: albumId ? jobs.length : null,
-            upload_id: savedUploadId || null,
-          }),
-          signal,
-        });
-        const initData = await initRes.json();
-        if (!initRes.ok) throw new Error(initData.error || 'Gagal memulai upload');
+        const readJson = async (res) => {
+          const text = await res.text();
+          try { return JSON.parse(text); } catch (e) { return null; }
+        };
+        const httpError = (res, data, fallback) => new Error(
+          data?.error
+          || (data?.errors ? Object.values(data.errors).flat()[0] : null)
+          || (res.status === 413 ? 'Potongan file ditolak hosting (terlalu besar).' : null)
+          || (res.status === 419 ? 'Sesi kedaluwarsa, muat ulang halaman lalu coba lagi.' : null)
+          || (fallback + ' (HTTP ' + res.status + ')'));
+        const doInit = async (uploadId) => {
+          const res = await fetch(`/uploads/chunked/${sendingConvId}/init`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+            body: JSON.stringify({
+              original_name: file.name,
+              mime_type: file.type || 'application/octet-stream',
+              total_size: file.size,
+              total_chunks: totalChunks,
+              caption: job.index === 0 ? (bodyVal || null) : null,
+              mentioned_user_ids: job.index === 0 ? mentionSelection.ids : [],
+              mention_all: job.index === 0 ? mentionSelection.all : false,
+              reply_to_id: job.index === 0 && replyState ? replyState.id : null,
+              album_id: albumId,
+              album_position: albumId ? job.index : null,
+              album_total: albumId ? jobs.length : null,
+              upload_id: uploadId || null,
+            }),
+            signal,
+          });
+          return { res, data: await readJson(res) };
+        };
+        let { res: initRes, data: initData } = await doInit(savedUploadId);
+        if (!initRes.ok && savedUploadId) {
+          // Stale resume id (expired or old chunk size): start fresh.
+          try { localStorage.removeItem(resumeKey); } catch (e) {}
+          ({ res: initRes, data: initData } = await doInit(null));
+        }
+        if (!initRes.ok || !initData?.upload_id) throw httpError(initRes, initData, 'Gagal memulai upload');
         try { localStorage.setItem(resumeKey, initData.upload_id); } catch (e) {}
         const alreadyReceived = new Set(initData.received_chunks || []);
         for (let i = 0; i < totalChunks; i++) {
           if (job.aborted) throw new Error('Dibatalkan');
           if (!alreadyReceived.has(i)) {
-            const start = i * chunkSize;
-            const fd = new FormData();
-            fd.append('chunk_index', String(i));
-            fd.append('chunk', file.slice(start, Math.min(start + chunkSize, file.size)), 'chunk.part');
-            const cRes = await fetch(`/uploads/chunked/${initData.upload_id}/chunk`, {
-              method: 'POST',
-              headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
-              body: fd,
-              signal,
-            });
-            if (!cRes.ok) throw new Error('Gagal mengupload potongan ke-' + i);
+            let lastErr = null;
+            for (let attempt = 0; attempt < 4; attempt++) {
+              if (attempt > 0) await new Promise((r) => setTimeout(r, attempt * 1500));
+              if (job.aborted) throw new Error('Dibatalkan');
+              try {
+                const start = i * chunkSize;
+                const fd = new FormData();
+                fd.append('chunk_index', String(i));
+                fd.append('chunk', file.slice(start, Math.min(start + chunkSize, file.size)), 'chunk.part');
+                const cRes = await fetch(`/uploads/chunked/${initData.upload_id}/chunk`, {
+                  method: 'POST',
+                  headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+                  body: fd,
+                  signal,
+                });
+                if (!cRes.ok) throw httpError(cRes, await readJson(cRes), 'Gagal mengupload potongan ke-' + (i + 1));
+                lastErr = null;
+                break;
+              } catch (err) {
+                if (job.aborted || err?.name === 'AbortError') throw new Error('Dibatalkan');
+                lastErr = err;
+              }
+            }
+            if (lastErr) throw lastErr;
           }
           setProgress(job, Math.round(((i + 1) / totalChunks) * 100));
         }
-        const compRes = await fetch(`/uploads/chunked/${initData.upload_id}/complete`, {
-          method: 'POST',
-          headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
-          signal,
-        });
-        const compData = await compRes.json();
-        if (!compRes.ok) throw new Error(compData.error || 'Gagal menggabungkan file');
-        try { localStorage.removeItem(resumeKey); } catch (e) {}
-        return compData.message;
+        // Complete is idempotent server-side, so retrying is safe.
+        let compErr = null;
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (attempt > 0) await new Promise((r) => setTimeout(r, attempt * 2000));
+          try {
+            const compRes = await fetch(`/uploads/chunked/${initData.upload_id}/complete`, {
+              method: 'POST',
+              headers: { 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+              signal,
+            });
+            const compData = await readJson(compRes);
+            if (!compRes.ok || !compData?.message) throw httpError(compRes, compData, 'Gagal menggabungkan file');
+            try { localStorage.removeItem(resumeKey); } catch (e) {}
+            return compData.message;
+          } catch (err) {
+            if (job.aborted || err?.name === 'AbortError') throw new Error('Dibatalkan');
+            compErr = err;
+          }
+        }
+        throw compErr || new Error('Gagal menggabungkan file');
       };
 
       const sendJob = async (job) => {
         setProgress(job, 0, '0%');
+        if (job.file && job.file.size > 100 * 1024 * 1024 * 1024) {
+          throw new Error('File terlalu besar: ' + (job.file.size / 1073741824).toFixed(1)
+            + ' GB. Batas upload Flowera adalah 100 GB per file.');
+        }
+        if (job.file) {
+          const ext = (job.file.name.split('.').pop() || '').toLowerCase();
+          const supported = ['mp4','mov','webm','mkv','avi','m4v','3gp','mpg','mpeg','wmv','flv',
+            'jpg','jpeg','png','gif','webp','heic','heif','bmp','avif',
+            'mp3','wav','ogg','m4a','aac','flac',
+            'pdf','doc','docx','xls','xlsx','ppt','pptx','txt','csv','md',
+            'zip','rar','7z','tar','gz'];
+          if (ext && job.file.name.includes('.') && !supported.includes(ext)) {
+            throw new Error('Format file .' + ext + ' tidak didukung. Format yang didukung: video (mp4, mov, webm, mkv), gambar, audio, dokumen, dan arsip (zip/rar/7z).');
+          }
+        }
         const message = (job.file && job.file.size > CHUNK_THRESHOLD)
           ? await sendChunked(job) : await sendDirect(job);
         finishJob(job, message);

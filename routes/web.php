@@ -164,6 +164,25 @@ Route::post('/api/worker/conversations/{conversation}/attachments', [ChunkedUplo
     ->withoutMiddleware([PreventRequestForgery::class])
     ->name('api.worker.attachments.store');
 
+// Worker chunked resumable upload (bearer token, no CSRF): large
+// videos up to 100 GB in 1 MiB chunks, subject to hosting disk
+// quota, instead of one request that dies on the PHP size limit.
+Route::post('/api/worker/conversations/{conversation}/attachments/chunked/init', [ChunkedUploadController::class, 'init'])
+    ->middleware('throttle:120,1')
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->name('api.worker.attachments.chunked.init');
+Route::post('/api/worker/attachments/chunked/{uploadId}/chunk', [ChunkedUploadController::class, 'uploadChunk'])
+    ->middleware('throttle:1200,1')
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->name('api.worker.attachments.chunked.chunk');
+Route::post('/api/worker/attachments/chunked/{uploadId}/complete', [ChunkedUploadController::class, 'complete'])
+    ->middleware('throttle:120,1')
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->name('api.worker.attachments.chunked.complete');
+Route::get('/api/worker/attachments/chunked/{uploadId}/status', [ChunkedUploadController::class, 'status'])
+    ->middleware('throttle:120,1')
+    ->name('api.worker.attachments.chunked.status');
+
 // Admin API for a co-admin/super-admin/founder worker (Anto),
 // authenticated by the worker Bearer token, so Flowera can be
 // administered entirely via chat/API without a browser. Ordinary
@@ -227,7 +246,7 @@ Route::post('/uploads/chunked/{conversation}/init', [ChunkedUploadController::cl
     ->middleware('csrf.unless.bearer')
     ->name('uploads.chunked.init');
 Route::post('/uploads/chunked/{uploadId}/chunk', [ChunkedUploadController::class, 'uploadChunk'])
-    ->middleware('csrf.unless.bearer')
+    ->middleware(['csrf.unless.bearer', 'throttle:1200,1'])
     ->name('uploads.chunked.chunk');
 Route::post('/uploads/chunked/{uploadId}/complete', [ChunkedUploadController::class, 'complete'])
     ->middleware('csrf.unless.bearer')

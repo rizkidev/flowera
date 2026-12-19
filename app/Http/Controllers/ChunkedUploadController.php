@@ -21,9 +21,43 @@ use Illuminate\Support\Str;
 
 class ChunkedUploadController extends Controller
 {
-    public const CHUNK_SIZE = 2097152; // 2 MiB
+    // 1 MiB chunks stay safely under the common shared-hosting
+    // upload_max_filesize (2 MiB) once multipart overhead is added;
+    // a 2 MiB chunk can be rejected by PHP before Laravel sees it.
+    public const CHUNK_SIZE = 1048576; // 1 MiB
 
-    public const MAX_TOTAL_SIZE = 524288000; // 500 MiB
+    // Pak Riza's limit: 100 GiB per file. The physical hosting disk
+    // quota is checked separately at init/complete and reported
+    // clearly; this constant is not a promise of disk capacity.
+    public const MAX_TOTAL_SIZE = 107374182400; // 100 GiB
+
+    public const SUPPORTED_EXTENSIONS = [
+        'mp4', 'mov', 'webm', 'mkv', 'avi', 'm4v', '3gp', 'mpg', 'mpeg', 'wmv', 'flv',
+        'jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif', 'bmp', 'avif',
+        'mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac',
+        'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'md',
+        'zip', 'rar', '7z', 'tar', 'gz',
+    ];
+
+    public static function unsupportedFormatError(string $originalName): ?string
+    {
+        $ext = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
+        if ($ext === '' || in_array($ext, self::SUPPORTED_EXTENSIONS, true)) {
+            return null;
+        }
+
+        return "Format file .{$ext} tidak didukung. Format yang didukung: video (mp4, mov, webm, mkv), gambar, audio, dokumen, dan arsip (zip/rar/7z).";
+    }
+
+    public static function tooLargeError(int $totalSize): ?string
+    {
+        if ($totalSize <= self::MAX_TOTAL_SIZE) {
+            return null;
+        }
+        $gb = round($totalSize / 1073741824, 1);
+
+        return "File terlalu besar: {$gb} GB. Batas upload Flowera adalah 100 GB per file.";
+    }
 
     public function init(Request $request, Conversation $conversation): JsonResponse
     {
@@ -33,6 +67,13 @@ class ChunkedUploadController extends Controller
         }
         if ($denied = $this->sendDeniedReason($conversation, $user)) {
             return response()->json(['error' => $denied], 403);
+        }
+
+        if ($err = self::tooLargeError((int) $request->input('total_size', 0))) {
+            return response()->json(['error' => $err], 422);
+        }
+        if ($err = self::unsupportedFormatError((string) $request->input('original_name', ''))) {
+            return response()->json(['error' => $err], 422);
         }
 
         $data = $request->validate([
@@ -47,7 +88,7 @@ class ChunkedUploadController extends Controller
             'mention_all' => ['nullable', 'boolean'],
             'upload_id' => ['nullable', 'uuid'],
             'album_id' => ['nullable', 'string', 'max:64'],
-            'album_position' => ['nullable', 'integer', 'min:0', 'max:19'],
+            'album_position' => ['nullable', 'integer', 'min:0', 'max:99'],
             'album_total' => ['nullable', 'integer', 'min:1', 'max:100'],
             'reply_to_id' => ['nullable', 'integer',
                 \Illuminate\Validation\Rule::exists('messages', 'id')
@@ -57,7 +98,7 @@ class ChunkedUploadController extends Controller
         $expectedChunks = (int) ceil($data['total_size'] / self::CHUNK_SIZE);
         if ((int) $data['total_chunks'] !== $expectedChunks) {
             return response()->json([
-                'error' => "total_chunks tidak cocok: untuk ukuran ini harus {$expectedChunks} potongan 2 MB.",
+                'error' => "total_chunks tidak cocok: untuk ukuran ini harus {$expectedChunks} potongan 1 MB.",
             ], 422);
         }
 
@@ -86,12 +127,15 @@ class ChunkedUploadController extends Controller
         $storageDir = storage_path('app/public');
         File::ensureDirectoryExists($storageDir);
         $freeBytes = @disk_free_space($storageDir);
-        if ($freeBytes !== false && $freeBytes < ($data['total_size'] + 52428800)) {
-            $freeMb = round($freeBytes / 1048576, 1);
-            $needMb = round($data['total_size'] / 1048576, 1);
+        // Chunks plus the assembled final file coexist briefly, so
+        // require room for both. The 100 GB limit does not promise
+        // the hosting quota can physically hold that much.
+        if ($freeBytes !== false && $freeBytes < ($data['total_size'] * 2 + 52428800)) {
+            $freeGb = round($freeBytes / 1073741824, 2);
+            $needGb = round(($data['total_size'] * 2) / 1073741824, 2);
 
             return response()->json([
-                'error' => "Ruang disk hosting tidak cukup (tersisa {$freeMb} MB, dibutuhkan {$needMb} MB).",
+                'error' => "Kuota disk hosting tidak cukup untuk file ini (ruang bebas {$freeGb} GB, dibutuhkan sekitar {$needGb} GB selama penggabungan). Batas Flowera 100 GB, tetapi kapasitas fisik hosting lebih kecil.",
             ], 422);
         }
 
@@ -176,7 +220,8 @@ class ChunkedUploadController extends Controller
 
         return response()->json([
             'ok' => true,
-            'received_chunks' => $received,
+            'received_count' => count($received),
+            'total_chunks' => (int) $upload->total_chunks,
         ]);
     }
 
@@ -204,6 +249,10 @@ class ChunkedUploadController extends Controller
 
     public function complete(Request $request, string $uploadId): JsonResponse
     {
+        // Assembling a very large file is streamed chunk by chunk
+        // (never loaded into memory) but can take a while.
+        @set_time_limit(0);
+        @ignore_user_abort(true);
         $upload = ChunkedUpload::where('upload_id', $uploadId)->firstOrFail();
         $conversation = Conversation::findOrFail($upload->conversation_id);
         [$user, $isWorker] = $this->resolveActor($request, $conversation);
@@ -241,6 +290,12 @@ class ChunkedUploadController extends Controller
 
             $attachDir = storage_path('app/public/attachments');
             File::ensureDirectoryExists($attachDir);
+            $freeBytes = @disk_free_space($attachDir);
+            if ($freeBytes !== false && $freeBytes < ((int) $locked->total_size + 52428800)) {
+                // Keep the chunks: freeing hosting space and calling
+                // complete again resumes from here.
+                return ['disk_full' => $freeBytes];
+            }
             $randomName = Str::uuid() . '.bin';
             $relativePath = "attachments/{$randomName}";
             $finalPath = "{$attachDir}/{$randomName}";
@@ -300,6 +355,13 @@ class ChunkedUploadController extends Controller
                 'received_chunks' => $result['received_chunks'],
             ], 422);
         }
+        if (isset($result['disk_full'])) {
+            $freeGb = round($result['disk_full'] / 1073741824, 2);
+
+            return response()->json([
+                'error' => "Kuota disk hosting tidak cukup untuk menggabungkan file (ruang bebas {$freeGb} GB). Potongan upload tetap tersimpan; kosongkan ruang hosting lalu coba lagi.",
+            ], 422);
+        }
         if (isset($result['size_mismatch'])) {
             return response()->json([
                 'error' => "Ukuran file akhir ({$result['size_mismatch']}) tidak cocok dengan ukuran total ({$upload->total_size}).",
@@ -337,14 +399,25 @@ class ChunkedUploadController extends Controller
                 \Illuminate\Validation\Rule::exists('messages', 'id')
                     ->where('conversation_id', $conversation->id)],
             'album_id' => ['nullable', 'string', 'max:64'],
-            'album_position' => ['nullable', 'integer', 'min:0', 'max:19'],
+            'album_position' => ['nullable', 'integer', 'min:0', 'max:99'],
+            'album_total' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
         $files = collect($request->file('files') ?: [])
             ->when($request->hasFile('file'), fn ($c) => $c->push($request->file('file')))
             ->values();
         if ($files->isEmpty()) {
-            return response()->json(['error' => 'file atau files[] wajib dikirim.'], 422);
+            return response()->json([
+                'error' => 'file atau files[] wajib dikirim. Untuk file di atas 8 MB gunakan endpoint chunked worker (/api/worker/conversations/{id}/attachments/chunked/init) supaya tidak kena limit PHP hosting; batas maks 100 GB per file, tergantung kuota disk hosting.',
+            ], 422);
+        }
+        foreach ($files as $file) {
+            if ($err = self::unsupportedFormatError($file->getClientOriginalName())) {
+                return response()->json(['error' => $err], 422);
+            }
+            if ($err = self::tooLargeError((int) $file->getSize())) {
+                return response()->json(['error' => $err], 422);
+            }
         }
 
         $attachDir = storage_path('app/public/attachments');
@@ -489,7 +562,8 @@ class ChunkedUploadController extends Controller
             if (! $worker) {
                 return [null, false];
             }
-            abort_unless($worker->conversations()->where('conversations.id', $conversation->id)->exists(), 403);
+            // Participation is enough to upload, matching attachment
+            // download; task assignment is not required.
             abort_unless(
                 $conversation->participants()->where('users.id', $worker->flowera_user_id)->exists(),
                 403
