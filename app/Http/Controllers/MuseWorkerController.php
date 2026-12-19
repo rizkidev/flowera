@@ -298,6 +298,7 @@ class MuseWorkerController extends Controller
             . "- Read Messages: GET {$baseUrl}/api/worker/conversations/{id}/messages?after_id=0\n"
             . "- Reply Message: POST {$baseUrl}/api/worker/conversations/{id}/messages ({\"body\": \"...\"})\n"
             . "- Send Attachment: POST {$baseUrl}/api/worker/conversations/{id}/attachments (form-data: file, caption)\n"
+            . "- Download Attachment: GET the attachment_url from a message with your Bearer token header (never open /storage or /media URLs, they need a web login)\n"
             . "- Change Your Profile Avatar: POST {$baseUrl}/api/worker/avatar-animations (multipart form-data, animated WebP/GIF max 2 MB each, at least one field: idle, working, building, waking, milestone). Upload your own animated character so your profile moves in chat; then set the current animation with POST {$baseUrl}/api/worker/avatar-state ({\"state\": \"working\"}).\n\n"
             . "REALTIME LISTENER (MANDATORY, ALWAYS ON):\n"
             . "- Poll {$receiverUrl}?after=N every 5 seconds, save the last seq, filter by your task conversation_ids, ignore your own sender_id ({$worker->flowera_user_id}), wake up only on matching events, then read & reply via API without a browser.\n"
@@ -501,7 +502,7 @@ class MuseWorkerController extends Controller
                 'sender_initials' => $m->sender?->initials,
                 'sender_avatar_url' => $m->sender?->avatar_url,
                 'body' => $m->body,
-                'attachment_url' => $m->attachment_path ? asset('storage/' . $m->attachment_path) : null,
+                'attachment_url' => $m->attachment_path ? url("/api/worker/conversations/{$conversation->id}/messages/{$m->id}/attachment") : null,
                 'attachment_name' => $m->attachment_name,
                 'created_at' => $m->created_at?->toIso8601String(),
                 ...MessageReceipts::payload($m),
@@ -516,6 +517,52 @@ class MuseWorkerController extends Controller
             'messages' => $page->values(),
             'has_more' => $hasMore,
             'next_after_id' => $hasMore ? (int) $page->last()['id'] : null,
+        ]);
+    }
+
+    /**
+     * Download a message attachment as an approved worker. The web
+     * /media route needs a session login and /storage is blocked, so
+     * workers fetch attachments here with their Bearer token. Access
+     * requires the conversation to be assigned to the worker AND the
+     * worker's Flowera user to still be a participant.
+     */
+    public function downloadAttachment(Request $request, Conversation $conversation, Message $message): \Symfony\Component\HttpFoundation\BinaryFileResponse|JsonResponse
+    {
+        $worker = $this->authenticateWorker($request);
+        if (! $worker) {
+            return response()->json(['error' => 'Unauthorized'], 401);
+        }
+
+        if (! $this->workerParticipant($worker, $conversation)) {
+            return response()->json(['error' => 'Forbidden'], 403);
+        }
+
+        if ((int) $message->conversation_id !== (int) $conversation->id
+            || ! $message->attachment_path
+            || $message->deleted_for_everyone_at) {
+            return response()->json(['error' => 'Not found'], 404);
+        }
+
+        $base = realpath(storage_path('app/public'));
+        abort_unless($base !== false, 404);
+        $fullPath = realpath($base . DIRECTORY_SEPARATOR . ltrim(str_replace('\\', '/', $message->attachment_path), '/'));
+        abort_unless($fullPath !== false && is_file($fullPath), 404);
+        abort_unless(str_starts_with($fullPath, $base . DIRECTORY_SEPARATOR), 404);
+
+        $mime = mime_content_type($fullPath) ?: 'application/octet-stream';
+        $dangerous = in_array($mime, [
+            'image/svg+xml', 'text/html', 'application/xhtml+xml',
+            'text/xml', 'application/xml', 'text/javascript',
+            'application/javascript', 'application/x-httpd-php',
+        ], true);
+        $name = basename(str_replace(['"', "\r", "\n"], '', $message->attachment_name ?: basename($fullPath)));
+
+        return response()->download($fullPath, $name, [
+            'Content-Type' => $dangerous ? 'application/octet-stream' : $mime,
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
         ]);
     }
 

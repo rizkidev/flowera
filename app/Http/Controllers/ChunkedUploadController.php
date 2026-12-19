@@ -409,7 +409,9 @@ class ChunkedUploadController extends Controller
             'sender_avatar_url' => $message->sender->avatar_url,
             'is_mine' => ! $isWorker,
             'body' => $message->body,
-            'attachment_url' => url('/media/' . $message->attachment_path),
+            'attachment_url' => $isWorker
+                ? url("/api/worker/conversations/{$message->conversation_id}/messages/{$message->id}/attachment")
+                : url('/media/' . $message->attachment_path),
             'attachment_name' => $message->attachment_name,
             'attachment_type' => $message->attachment_type,
             'reply_to' => $message->replyTo ? [

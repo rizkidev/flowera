@@ -76,7 +76,7 @@ class MuseWebhook
                 'sender_id' => $sender->id,
                 'sender_name' => $sender->name,
                 'body' => $message->body,
-                'attachment_url' => $message->attachment_path ? asset('storage/' . $message->attachment_path) : null,
+                'attachment_url' => $message->attachment_path ? url("/api/worker/conversations/{$conversation->id}/messages/{$message->id}/attachment") : null,
                 'attachment_name' => $message->attachment_name,
                 'attachment_type' => $message->attachment_type,
                 'reply_to' => $message->replyTo ? [

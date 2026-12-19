@@ -108,6 +108,10 @@ Route::post('/api/worker/conversations', [MuseWorkerController::class, 'createOr
 Route::get('/api/worker/conversations/{conversation}/messages', [MuseWorkerController::class, 'getMessages'])
     ->name('api.worker.messages.index');
 
+Route::get('/api/worker/conversations/{conversation}/messages/{message}/attachment', [MuseWorkerController::class, 'downloadAttachment'])
+    ->middleware('throttle:120,1')
+    ->name('api.worker.messages.attachment');
+
 Route::post('/api/worker/conversations/{conversation}/messages', [MuseWorkerController::class, 'sendMessage'])
     ->withoutMiddleware([PreventRequestForgery::class])
     ->name('api.worker.messages.store');
