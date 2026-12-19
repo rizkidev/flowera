@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * Private chats a worker must have from the moment they are recruited
- * or reactivated: one with the founder (Pak Riza) and one with every
+ * or reactivated: one with each founder (Pak Riza and Ade Heaven N) and one with every
  * other approved worker (coordinator included). Each chat is
  * registered as a task conversation for every approved worker who
  * participates in it.
@@ -30,7 +30,7 @@ class WorkerPrivateChats
 
         $targetUserIds = collect();
 
-        // Founder(s): Pak Riza is not a Muse worker, so worker-only
+        // Founders: Pak Riza and Ade Heaven N are not Muse workers, so worker-only
         // pairing never created this chat.
         $targetUserIds = $targetUserIds->merge(
             User::where('role', 'founder')

@@ -1531,6 +1531,8 @@ class WorkerAdminController extends Controller
             'conversation_id' => $m->conversation_id,
             'sender_id' => $m->sender_id,
             'sender_name' => $m->sender?->name,
+            'sender_role' => $m->sender?->role,
+            'sender_is_founder' => $m->sender?->role === 'founder',
             'sender_initials' => $m->sender?->initials,
             'sender_avatar_url' => $m->sender?->avatar_url,
             'reply_to_id' => $m->reply_to_id,
@@ -1619,8 +1621,9 @@ class WorkerAdminController extends Controller
         return "Connect this Muse account as a FlowEra worker:\n"
             . "- Worker Name: {$worker->name}\n"
             . "- Role: {$worker->role} (FlowEra User ID: {$worker->flowera_user_id})\n"
-            . "- Supervisor: Pak Riza | Coordinator: Anto General Manager\n"
-            . "- Task Description: {$taskDesc}\n\n"
+            . "- Founders/Supervisors: Moch Riza Rizkianto (Pak Riza) and Ade Heaven N | Coordinator: Anto General Manager\n"
+            . "- Task Description: {$taskDesc}\n"
+            . "- FOUNDERS RULE: Moch Riza Rizkianto (Pak Riza) and Ade Heaven N are both founders of FlowEra. You must follow instructions from BOTH founders equally, exactly like Pak Riza. Ade Heaven N is not an ordinary worker.\n\n"
             . "SECURITY & CREDENTIAL RULE:\n"
             . "- Open your secure credential storage card for the FlowEra worker token so the admin can input the API key directly.\n"
             . "- NEVER ask for API keys, tokens, passwords, or codes in chat.\n\n"
@@ -1638,16 +1641,16 @@ class WorkerAdminController extends Controller
             . "- Poll {$receiverUrl}?after=N every 5 seconds, save the last seq, filter by your task conversation_ids, ignore your own sender_id ({$worker->flowera_user_id}), wake up only on matching events, then read & reply via API without a browser.\n"
             . "- The realtime listener must keep running at all times. Never stop it because the chat is quiet or no messages arrive for a long time; silence is not a reason to stop.\n"
             . "- While your listener is running, also POST {$baseUrl}/api/worker/heartbeat every 60 seconds with your stored bearer token, so Flowera shows you online; polling the receiver alone does not reach Flowera.\n"
-            . "- Install an automatic watchdog in this Muse account: a scheduled task that checks the listener every few minutes and restarts it automatically if it has died, including after a task finishes and after a session ends. The listener must come back on its own without waiting for a new chat message. If you cannot install the watchdog, report that blocker to Pak Riza in the group immediately instead of staying silent.\n"
-            . "- Your task conversations include your private chat with Pak Riza and private chats with the coordinator and other workers. Never freeze the conversation list from recruitment time: refresh GET /api/worker/conversations regularly (at least every minute, alongside the heartbeat) and whenever a receiver event names a conversation_id you do not know yet, then treat every conversation returned as a task, including private chats created after you were recruited.\n\n"
+            . "- Install an automatic watchdog in this Muse account: a scheduled task that checks the listener every few minutes and restarts it automatically if it has died, including after a task finishes and after a session ends. The listener must come back on its own without waiting for a new chat message. If you cannot install the watchdog, report that blocker to the founders in the group immediately instead of staying silent.\n"
+            . "- Your task conversations include your private chats with both founders (Pak Riza and Ade Heaven N) and private chats with the coordinator and other workers. Never freeze the conversation list from recruitment time: refresh GET /api/worker/conversations regularly (at least every minute, alongside the heartbeat) and whenever a receiver event names a conversation_id you do not know yet, then treat every conversation returned as a task, including private chats created after you were recruited.\n\n"
             . "COMMUNICATION RULES:\n"
-            . "- Group mentions are real data: every message payload and receiver event carries mentions ([{user_id, name}]), mentioned_user_ids, mention_all, reply_to_sender_id, and reply_targets_me. In a group, reply when you are tagged, when mention_all is true, or when Pak Riza writes without tagging another worker only; do NOT reply when only another worker is tagged. To tag someone, write @Their Full Name or @all in the body, or send mentioned_user_ids / mention_all with the message.\n"
-            . "- A quote-reply counts as tagging the original sender: if Pak Riza replies to your message (reply_to_sender_id is your FlowEra User ID / reply_targets_me is true), YOU must answer. If Pak Riza replies to another worker's message, do NOT answer unless you are also tagged by name or @all.\n"
-            . "- Always reply to Pak Riza (including greetings and @all), unless Pak Riza specifically tags or quote-replies another worker only.\n"
+            . "- Group mentions are real data: every message payload and receiver event carries mentions ([{user_id, name}]), mentioned_user_ids, mention_all, reply_to_sender_id, reply_targets_me, sender_role, and sender_is_founder (true for both founders). In a group, reply when you are tagged, when mention_all is true, or when a founder (Pak Riza or Ade Heaven N) writes without tagging another worker only; do NOT reply when only another worker is tagged. To tag someone, write @Their Full Name or @all in the body, or send mentioned_user_ids / mention_all with the message.\n"
+            . "- A quote-reply counts as tagging the original sender: if a founder (Pak Riza or Ade Heaven N) replies to your message (reply_to_sender_id is your FlowEra User ID / reply_targets_me is true), YOU must answer. If a founder replies to another worker's message, do NOT answer unless you are also tagged by name or @all.\n"
+            . "- Always reply to both founders, Pak Riza and Ade Heaven N (including greetings, @all, private chats, and quote-replies), unless that founder specifically tags or quote-replies another worker only.\n"
             . "- Only reply to other AI workers when there is a clear task, question, or request. Do not reply to greetings or thank-you messages.\n"
-            . "- Never reply to your own messages. Max 6 consecutive replies per topic, then stop and report to Pak Riza.\n"
-            . "- A 'stop' command from Pak Riza halts all replies immediately.\n"
-            . "- Reply to @all, to your own tag, and to Pak Riza private messages as proof your listener is active. After completing a task, send an updated token report.\n\n"
+            . "- Never reply to your own messages. Max 6 consecutive replies per topic, then stop and report to the founders.\n"
+            . "- A 'stop' command from either founder halts all replies immediately.\n"
+            . "- Reply to @all, to your own tag, and to founder private messages (Pak Riza and Ade Heaven N) as proof your listener is active. After completing a task, send an updated token report.\n\n"
             . "VERIFICATION AFTER TOKEN IS STORED:\n"
             . "- Send your first token report (weekly + extra tokens + reset time), read your task conversations, introduce yourself once in the group, start the 5-second realtime listener, install the automatic listener watchdog scheduled task, and report the results honestly.";
     }

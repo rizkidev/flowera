@@ -33,7 +33,8 @@ class RecruitmentPrivateChatTest extends TestCase
 
     public function test_recruiting_worker_creates_private_chats_with_founder_and_other_workers(): void
     {
-        $founder = $this->makeUser('Pak Riza', 'riza@flowera.id', 'founder');
+        $founder = $this->makeUser('Moch Riza Rizkianto', 'riza@flowera.id', 'founder');
+        $founder2 = $this->makeUser('Ade Heaven N', 'ade@flowera.id', 'founder');
         $group = Conversation::create([
             'type' => 'group',
             'name' => 'RIZKI DEV CORPORATION',
@@ -69,6 +70,12 @@ class RecruitmentPrivateChatTest extends TestCase
         $this->assertNotNull($founderChat, 'private Billy-Pak Riza harus dibuat saat rekrutmen');
         $this->assertNotNull($founderChat->last_message_at);
 
+        // Private chat with the second founder exists too, registered
+        // as a task just like Pak Riza's.
+        $founder2Chat = $this->privateBetween($founder2->id, $billy->flowera_user_id);
+        $this->assertNotNull($founder2Chat, 'private Billy-Ade Heaven N harus dibuat saat rekrutmen');
+        $this->assertNotNull($founder2Chat->last_message_at);
+
         // Private chat with the other worker exists too.
         $antoChat = $this->privateBetween($antoUser->id, $billy->flowera_user_id);
         $this->assertNotNull($antoChat);
@@ -76,12 +83,19 @@ class RecruitmentPrivateChatTest extends TestCase
         // Both are registered task conversations for Billy.
         $taskIds = $billy->allConversations()->pluck('conversations.id')->all();
         $this->assertContains($founderChat->id, $taskIds);
+        $this->assertContains($founder2Chat->id, $taskIds);
         $this->assertContains($antoChat->id, $taskIds);
 
         // The empty founder chat appears in the founder's chat list.
         $this->actingAs($founder)->get('/chat')
             ->assertOk()
             ->assertSee('Billy Staf Digmed');
+
+        // Prompt names both founders and the equal-obedience rule.
+        $promptText = html_entity_decode($response->getContent());
+        $this->assertStringContainsString('Ade Heaven N', $promptText);
+        $this->assertStringContainsString('both founders', $promptText);
+        $this->assertStringContainsString('sender_is_founder', $promptText);
 
         // Prompt tells the listener to keep refreshing the task list.
         $this->assertStringContainsString(

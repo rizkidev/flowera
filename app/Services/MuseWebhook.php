@@ -75,6 +75,8 @@ class MuseWebhook
                 'id' => $message->id,
                 'sender_id' => $sender->id,
                 'sender_name' => $sender->name,
+                'sender_role' => $sender->role,
+                'sender_is_founder' => $sender->role === 'founder',
                 'body' => $message->body,
                 'attachment_url' => $message->attachment_path ? url("/api/worker/conversations/{$conversation->id}/messages/{$message->id}/attachment") : null,
                 'attachment_name' => $message->attachment_name,
