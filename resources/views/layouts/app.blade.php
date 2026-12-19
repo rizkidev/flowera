@@ -144,6 +144,14 @@
     #messages-feed { overflow-x: hidden; }
     #messages-feed [data-message-id] { max-width: min(85%, 32rem); overflow-wrap: anywhere; word-break: break-word; }
     #messages-feed [data-message-id] img, #messages-feed [data-message-id] video { max-width: 100%; }
+    /* Unread chat list styling is driven by data-unread-count itself,
+       not only by utility classes, so snapshot/poll/presence updates
+       that rewrite classes can never silently un-bold an unread chat. */
+    .chat-list-item[data-unread-count]:not([data-unread-count="0"]) [data-chat-name] { font-weight: 800; }
+    .chat-list-item[data-unread-count]:not([data-unread-count="0"]) [data-last-preview-wrap] { font-weight: 700; color: #191B23; }
+    .dark .chat-list-item[data-unread-count]:not([data-unread-count="0"]) [data-last-preview-wrap] { color: #E1E2EC; }
+    .chat-list-item[data-unread-count]:not([data-unread-count="0"]) [data-last-time] { font-weight: 700; color: #004CB1; }
+    .dark .chat-list-item[data-unread-count]:not([data-unread-count="0"]) [data-last-time] { color: #B0C6FF; }
   </style>
   @stack('head')
 </head>
@@ -444,12 +452,12 @@
         const data = window.__floweraBootstrap;
         if (!data) return null;
         const avatar = (url, initials, name, userId, state) => `<span data-avatar${userId ? ` data-user-avatar-id="${userId}" data-avatar-state="${escHtml(state || 'idle')}"` : ''} class="w-11 h-11 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center font-headline text-label-lg shrink-0 overflow-hidden relative"><span aria-hidden="true">${escHtml(initials || 'FL')}</span>${url ? `<img src="${escHtml(url)}" alt="${escHtml(name || '')}" loading="lazy" decoding="async" class="absolute inset-0 w-full h-full object-cover" onerror="this.remove()">` : ''}</span>`;
-        const row = (title, sub, url, initials, userId, state) => `<div class="px-gutter-lg py-gutter-md border-b border-light-outline-variant/40 flex items-center gap-gutter-md">${avatar(url, initials, title, userId, state)}<div class="min-w-0"><p class="text-title-md truncate">${escHtml(title)}</p><p class="text-body-md text-light-on-surface-variant truncate">${escHtml(sub || '')}</p></div></div>`;
+        const row = (title, sub, url, initials, userId, state, unread) => `<div class="px-gutter-lg py-gutter-md border-b border-light-outline-variant/40 flex items-center gap-gutter-md">${avatar(url, initials, title, userId, state)}<div class="min-w-0"><p class="text-title-md truncate ${unread ? 'font-extrabold' : ''}">${escHtml(title)}</p><p class="text-body-md truncate ${unread ? 'font-bold text-light-on-surface dark:text-dark-on-surface' : 'text-light-on-surface-variant'}">${escHtml(sub || '')}</p></div>${unread ? `<span class="ml-auto min-w-[20px] h-5 px-1.5 rounded-full bg-light-primary-container text-light-on-primary text-label-md flex items-center justify-center tabular-nums shrink-0">${unread > 99 ? '99+' : unread}</span>` : ''}</div>`;
         let title = null; let rows = '';
         if (path === '/chat' || path.startsWith('/chat?')) {
           title = 'Chat';
           rows = (data.conversations || []).filter((c) => !c.is_archived).slice(0, 30)
-            .map((c) => row(c.name, `${c.preview || ''}${c.unread_count ? '  •  ' + c.unread_count + ' belum dibaca' : ''}`, c.avatar_url, c.initials, c.avatar_user_id, c.avatar_state)).join('');
+            .map((c) => row(c.name, c.preview || '', c.avatar_url, c.initials, c.avatar_user_id, c.avatar_state, c.unread_count || 0)).join('');
         } else if (path.startsWith('/groups')) {
           title = 'Grup & Komunitas';
           rows = (data.groups || []).slice(0, 30).map((c) => row(c.name, c.preview, c.avatar_url, c.initials, c.avatar_user_id, c.avatar_state)).join('')
@@ -556,8 +564,19 @@
           if (window.floweraSetChatItemUnread && (!snapshotAt || snapshotAt >= itemAt)) {
             const isOpenRoom = Number(c.id) === Number(window.__floweraCurrentConvId)
               && window.floweraRoomVisible?.();
-            window.floweraSetChatItemUnread(item, isOpenRoom ? 0 : (c.unread_count || 0));
-            window.floweraSetChatItemMention?.(item, isOpenRoom ? 0 : (c.mention_unread_count || 0));
+            // A cached snapshot from before this page rendered must
+            // never downgrade the server-rendered unread count: that
+            // silently removed the badge and bold text from chats
+            // Pak Riza had not opened yet. A fresh snapshot fetched
+            // after page load may still clear it normally.
+            const renderedAt = Number(window.__floweraPageRenderedAt || 0);
+            const staleSnapshot = snapshotAt && renderedAt && snapshotAt < renderedAt;
+            const currentUnread = Number(item.dataset.unreadCount || 0);
+            const currentMention = Number(item.dataset.mentionUnreadCount || 0);
+            const nextUnread = staleSnapshot ? Math.max(currentUnread, c.unread_count || 0) : (c.unread_count || 0);
+            const nextMention = staleSnapshot ? Math.max(currentMention, c.mention_unread_count || 0) : (c.mention_unread_count || 0);
+            window.floweraSetChatItemUnread(item, isOpenRoom ? 0 : nextUnread);
+            window.floweraSetChatItemMention?.(item, isOpenRoom ? 0 : nextMention);
           }
           const av = item.querySelector('[data-avatar]');
           if (av && c.avatar_url) {
@@ -630,6 +649,7 @@
         document.documentElement.className = doc.documentElement.className;
         const composerState = captureComposerState();
         curRoot.innerHTML = nextRoot.innerHTML;
+        window.__floweraPageRenderedAt = Date.now();
         if (pushState) history.pushState({ spaUrl: finalUrl }, '', finalUrl);
 
         doc.querySelectorAll('body script[data-spa-exec], body > script:not([src])').forEach((oldScript) => {
@@ -731,6 +751,7 @@
           }).catch(() => null);
       };
       // Render from phone cache first, revalidate in the background.
+      window.__floweraPageRenderedAt = Date.now();
       window.floweraApplyBootstrapToChatList();
 
       const idlePrefetch = async () => {

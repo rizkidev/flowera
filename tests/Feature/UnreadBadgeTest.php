@@ -77,7 +77,13 @@ class UnreadBadgeTest extends TestCase
             ->assertOk()
             ->assertSee('data-unread-badge', false)
             ->assertSee('data-unread-count="1"', false)
-            ->assertSee('font-bold', false);
+            ->assertSee('font-bold', false)
+            // Bold styling must survive snapshot/poll class rewrites:
+            // it is driven by data-unread-count in CSS, and a stale
+            // cached bootstrap snapshot may not downgrade unread.
+            ->assertSee('.chat-list-item[data-unread-count]:not([data-unread-count="0"]) [data-chat-name]', false)
+            ->assertSee('font-weight: 800', false)
+            ->assertSee('staleSnapshot', false);
 
         $this->assertSame(1, $this->unreadFor($pakRiza, $conversation));
     }
