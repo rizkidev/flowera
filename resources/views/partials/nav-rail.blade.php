@@ -65,7 +65,7 @@
 
 <!-- Mobile Bottom Navigation Bar -->
 @if(!($hideMobileBottomNav ?? false))
-<nav aria-label="Navigasi Mobile" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60 px-gutter-md pt-gutter-xs pb-[max(0.25rem,env(safe-area-inset-bottom))] flex items-center justify-around">
+<nav id="mobile-bottom-nav" aria-label="Navigasi Mobile" class="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-light-surface-container-lowest dark:bg-dark-surface-container-low border-t border-light-outline-variant/60 dark:border-dark-outline-variant/60 px-gutter-md pt-gutter-xs pb-[max(0.25rem,env(safe-area-inset-bottom))] flex items-center justify-around">
   <a href="{{ route('chat.index') }}" class="flex flex-col items-center gap-0.5 py-1 px-3 rounded-xl {{ $isChatActive ? 'text-light-primary font-semibold' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant' }}">
     <span class="material-symbols-outlined text-[22px]">chat</span>
     <span class="text-label-sm">Chat</span>

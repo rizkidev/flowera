@@ -200,7 +200,7 @@
   </section>
 
   <!-- 3. Right Pane: Active Chat Conversation -->
-  <main id="chat-room-main" class="{{ $isRoomRoute ? 'fixed inset-0 z-40 flex lg:static lg:z-auto lg:relative' : 'hidden lg:flex lg:relative' }} flex-col bg-light-surface-container-low dark:bg-dark-surface lg:h-screen overflow-hidden">
+  <main id="chat-room-main" @if($isRoomRoute) style="z-index:40" @endif class="{{ $isRoomRoute ? 'fixed inset-0 z-40 flex lg:static lg:z-auto lg:relative' : 'hidden lg:flex lg:relative' }} flex-col bg-light-surface-container-low dark:bg-dark-surface lg:h-screen overflow-hidden">
     @if($activeConversation)
       @php
           $otherUser = $activeConversation->otherParticipant($user->id);
@@ -525,7 +525,7 @@
         </footer>
       @else
         <form id="message-form" method="POST" action="{{ route('chat.messages.store', $activeConversation) }}" enctype="multipart/form-data"
-              class="px-gutter-sm lg:px-gutter-xl pt-gutter-sm pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:py-gutter-md bg-light-surface-container-low dark:bg-dark-surface flex flex-col gap-gutter-sm relative shrink-0">
+              style="z-index:45;pointer-events:auto" class="px-gutter-sm lg:px-gutter-xl pt-gutter-sm pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:py-gutter-md bg-light-surface-container-low dark:bg-dark-surface flex flex-col gap-gutter-sm relative shrink-0">
           @csrf
           <input type="hidden" name="reply_to_id" id="reply-to-id" value="">
           <p id="send-error" hidden role="alert" class="text-body-sm text-light-error dark:text-dark-error px-gutter-sm"></p>
@@ -572,7 +572,7 @@
             @endforeach
           </div>
 
-          <div class="flex-1 bg-light-surface-container-lowest dark:bg-dark-surface-container rounded-full border border-light-outline-variant/60 dark:border-dark-outline-variant/60 px-gutter-md py-1.5 flex items-center gap-gutter-sm shadow-sm min-w-0">
+          <div id="composer-pill" class="flex-1 min-h-[48px] bg-light-surface-container-lowest dark:bg-dark-surface-container rounded-full border border-light-outline-variant/60 dark:border-dark-outline-variant/60 px-gutter-md py-1.5 flex items-center gap-gutter-sm shadow-sm min-w-0 cursor-text" style="touch-action:manipulation;-webkit-tap-highlight-color:transparent">
             <button type="button" onpointerdown="event.preventDefault()" onclick="document.getElementById('emoji-popover').toggleAttribute('hidden')" aria-label="Emoji"
                     class="w-8 h-8 rounded-full text-light-on-surface-variant hover:text-light-on-surface flex items-center justify-center cursor-pointer shrink-0">
               <span class="material-symbols-outlined text-[21px]">sentiment_satisfied</span>
@@ -580,7 +580,7 @@
 
             <div class="flex-1 flex flex-col min-w-0">
               <textarea id="message-input" name="body" rows="1" autocomplete="off" placeholder="Ketik pesan"
-                        class="w-full bg-transparent border-none text-body-md text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant focus:ring-0 p-0 outline-none resize-none max-h-28 overflow-y-auto leading-5"></textarea>
+                        class="w-full min-h-[24px] bg-transparent border-none text-[16px] lg:text-body-md text-light-on-surface dark:text-dark-on-surface placeholder:text-light-on-surface-variant focus:ring-0 p-0 outline-none resize-none max-h-28 overflow-y-auto leading-6" style="touch-action:manipulation"></textarea>
             </div>
 
             <label aria-label="Lampirkan file" title="Lampirkan file" class="w-8 h-8 rounded-full text-light-on-surface-variant hover:text-light-on-surface flex items-center justify-center cursor-pointer shrink-0">
@@ -726,17 +726,29 @@
       if (chatRoomMain) chatRoomMain.style.height = '';
       return;
     }
-    const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    const vv = window.visualViewport;
+    const vh = vv ? vv.height : window.innerHeight;
     chatRoomMain.style.height = vh + 'px';
+    chatRoomMain.style.top = (vv ? vv.offsetTop : 0) + 'px';
     // Never force-scroll here: visualViewport fires while the mobile
     // keyboard opens/closes, and scrollTo(0,0) mid-typing made the
     // page jump and could drop focus (keyboard closing by itself).
   }
   window.visualViewport?.addEventListener('resize', syncMobileViewport);
+  window.visualViewport?.addEventListener('scroll', syncMobileViewport);
   document.getElementById('message-input')?.addEventListener('blur', () => {
     setTimeout(syncMobileViewport, 120);
   });
   syncMobileViewport();
+
+  document.getElementById('composer-pill')?.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button, label, input, a')) return;
+    const input = document.getElementById('message-input');
+    if (input && document.activeElement !== input) {
+      e.preventDefault();
+      input.focus({ preventScroll: true });
+    }
+  });
 
   const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
   const feed = document.getElementById('messages-feed');
@@ -1968,14 +1980,18 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       const main = document.getElementById('chat-room-main');
       main?.classList.remove('hidden');
       main?.classList.add('fixed', 'inset-0', 'z-40', 'flex');
+      if (main) main.style.zIndex = '40';
       document.querySelector('section')?.classList.add('hidden');
+      document.getElementById('mobile-bottom-nav')?.classList.add('hidden');
     }
     function showListOnMobile() {
       if (window.innerWidth >= 1024) return;
       const main = document.getElementById('chat-room-main');
       main?.classList.add('hidden');
       main?.classList.remove('fixed', 'inset-0', 'z-40', 'flex');
+      if (main) main.style.zIndex = '';
       document.querySelector('section')?.classList.remove('hidden');
+      document.getElementById('mobile-bottom-nav')?.classList.remove('hidden');
     }
 
     function markCurrentConversationRead() {

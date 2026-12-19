@@ -158,6 +158,16 @@
   <style>
     .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
     [hidden] { display: none !important; }
+    /* Hidden composer popovers/preview/modals must never cover or
+       intercept taps meant for the composer underneath them. */
+    #mention-popover[hidden], #emoji-popover[hidden],
+    #attachment-preview[hidden], #reply-preview[hidden],
+    #new-chat-modal[hidden], #starred-modal[hidden],
+    #user-info-modal[hidden], #media-viewer-modal[hidden],
+    #call-modal[hidden] { display: none !important; pointer-events: none !important; }
+    #message-form { pointer-events: auto; }
+    #flash-status, #flash-error { pointer-events: none; }
+    #flash-status button, #flash-error button { pointer-events: auto; }
     html, body { overflow-x: hidden; }
     [data-avatar] { border-radius: 9999px; overflow: hidden; aspect-ratio: 1 / 1; flex: none; }
     [data-avatar] > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 9999px; }

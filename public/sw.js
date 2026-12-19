@@ -1,5 +1,5 @@
-const SHELL_CACHE = 'flowera-shell-v6';
-const RUNTIME_CACHE = 'flowera-runtime-v6';
+const SHELL_CACHE = 'flowera-shell-v7';
+const RUNTIME_CACHE = 'flowera-runtime-v7';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
