@@ -34,7 +34,7 @@
         @php $mine = $rm->sender_id === $user->id; @endphp
         <div class="max-w-lg rounded-lg px-gutter-lg py-gutter-md shadow-sm {{ $mine ? 'self-end bg-light-primary-container text-light-on-primary rounded-tr-sm' : 'self-start bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface rounded-tl-sm border border-light-outline-variant/40' }}">
           @if(!$mine)
-<div class="flex items-center gap-1.5 mb-1">@include('partials.avatar', ['url' => $rm->sender->avatar_url, 'user_id' => $rm->sender->id, 'state' => $rm->sender->avatar_state, 'initials' => $rm->sender->initials, 'alt' => $rm->sender->name, 'class' => 'w-5 h-5 text-[9px]'])<p class="text-label-md text-light-primary">{{ $rm->sender->name }}</p></div>
+<div class="flex items-center gap-1.5 mb-1"><button type="button" data-user-info data-user-id="{{ $rm->sender->id }}" data-name="{{ $rm->sender->name }}" data-job="{{ $rm->sender->job_title }}" data-division="{{ $rm->sender->division }}" data-online="{{ $rm->sender->is_online ? '1' : '0' }}" data-last-seen="{{ $rm->sender->last_seen_at?->diffForHumans() }}" data-avatar="{{ $rm->sender->avatar_url }}" data-initials="{{ $rm->sender->initials }}" title="Info {{ $rm->sender->name }}" class="shrink-0 rounded-full cursor-pointer hover:opacity-80 transition-opacity">@include('partials.avatar', ['url' => $rm->sender->avatar_url, 'user_id' => $rm->sender->id, 'state' => $rm->sender->avatar_state, 'initials' => $rm->sender->initials, 'alt' => $rm->sender->name, 'class' => 'w-5 h-5 text-[9px]'])</button><form method="POST" action="{{ route('chat.start-private') }}">@csrf<input type="hidden" name="user_id" value="{{ $rm->sender->id }}"><button type="submit" data-private-user-id="{{ $rm->sender->id }}" title="Chat private dengan {{ $rm->sender->name }}" class="text-label-md text-light-primary text-left cursor-pointer hover:underline">{{ $rm->sender->name }}</button></form></div>
           @endif
           <p class="text-body-md">{{ $rm->body ?? $rm->attachment_name }}</p>
           <div class="flex justify-end mt-1 text-body-sm opacity-80">{{ $rm->created_at->format('H.i') }}</div>
@@ -133,15 +133,24 @@
 
         @foreach($conversation->participants as $member)
           <div class="flex items-center justify-between py-1">
-            <a href="{{ route('contacts.show', $member) }}" class="flex items-center gap-gutter-md hover:opacity-80">
+            <div class="flex items-center gap-gutter-md">
+              <button type="button" data-user-info data-user-id="{{ $member->id }}" data-name="{{ $member->name }}" data-job="{{ $member->job_title }}" data-division="{{ $member->division }}" data-online="{{ $member->is_online ? '1' : '0' }}" data-last-seen="{{ $member->last_seen_at?->diffForHumans() }}" data-avatar="{{ $member->avatar_url }}" data-initials="{{ $member->initials }}" title="Info {{ $member->name }}" class="shrink-0 rounded-full cursor-pointer hover:opacity-80 transition-opacity">
 @include('partials.avatar', ['url' => $member->avatar_url, 'user_id' => $member->id, 'state' => $member->avatar_state, 'initials' => $member->initials, 'alt' => $member->name, 'class' => 'w-9 h-9 text-label-md'])
+              </button>
               <div>
-                <p class="text-body-md text-light-on-surface dark:text-dark-on-surface font-semibold">
-                  {{ $member->id === $user->id ? 'Anda (' . $member->name . ')' : $member->name }}
-                </p>
+                @if($member->id === $user->id)
+                  <p class="text-body-md text-light-on-surface dark:text-dark-on-surface font-semibold">Anda ({{ $member->name }})</p>
+                @else
+                  <form method="POST" action="{{ route('chat.start-private') }}">
+                    @csrf
+                    <input type="hidden" name="user_id" value="{{ $member->id }}">
+                    <button type="submit" data-private-user-id="{{ $member->id }}" title="Chat private dengan {{ $member->name }}"
+                            class="text-body-md text-light-on-surface dark:text-dark-on-surface font-semibold text-left cursor-pointer hover:underline">{{ $member->name }}</button>
+                  </form>
+                @endif
                 <p class="text-body-sm text-light-on-surface-variant">{{ $member->job_title ?? $member->division }}</p>
               </div>
-            </a>
+            </div>
             <div class="flex items-center gap-1">
               @if($member->pivot->role === 'admin')
                 <span class="px-gutter-sm py-0.5 rounded bg-light-secondary-container text-light-on-secondary-container text-label-sm">Admin Grup</span>
@@ -212,4 +221,54 @@
   </form>
 </div>
 @endif
+
+<!-- Modal: Info Anggota Grup (klik avatar) -->
+<div id="user-info-modal" hidden class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-gutter-lg">
+  <div class="w-full max-w-sm bg-light-surface-container-lowest dark:bg-dark-surface-container rounded-xl border border-light-outline-variant shadow-xl p-gutter-xl flex flex-col items-center gap-gutter-md text-center">
+    <div id="user-info-avatar" class="w-24 h-24 rounded-full bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center overflow-hidden relative">
+      <span id="user-info-initials" class="font-headline text-display-lg"></span>
+      <img id="user-info-img" alt="" class="absolute inset-0 w-full h-full object-cover" hidden>
+    </div>
+    <div>
+      <h2 id="user-info-name" class="font-headline text-headline-sm text-light-on-surface dark:text-dark-on-surface"></h2>
+      <p id="user-info-role" class="text-body-md text-light-on-surface-variant"></p>
+      <p id="user-info-status" class="text-body-sm"></p>
+    </div>
+    <div class="flex items-center gap-gutter-sm w-full">
+      <button type="button" onclick="document.getElementById('user-info-modal').setAttribute('hidden','')"
+              class="flex-1 px-gutter-lg py-gutter-sm rounded-full bg-light-surface-container text-light-on-surface text-label-lg cursor-pointer hover:bg-light-surface-variant">Tutup</button>
+      <form method="POST" action="{{ route('chat.start-private') }}" class="flex-1">
+        @csrf
+        <input type="hidden" name="user_id" id="user-info-user-id" value="">
+        <button type="submit" id="user-info-chat-btn"
+                class="w-full px-gutter-lg py-gutter-sm rounded-full bg-light-primary text-light-on-primary text-label-lg cursor-pointer hover:opacity-90">
+          <span class="material-symbols-outlined text-[18px] align-middle">chat</span> Chat
+        </button>
+      </form>
+    </div>
+  </div>
+</div>
+<script>
+  document.querySelectorAll('[data-user-info]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const d = btn.dataset;
+      document.getElementById('user-info-name').textContent = d.name || '';
+      document.getElementById('user-info-role').textContent = [d.job, d.division].filter(Boolean).join(' • ');
+      const statusEl = document.getElementById('user-info-status');
+      const online = d.online === '1';
+      statusEl.textContent = online ? 'online' : ('terakhir dilihat ' + (d.lastSeen || 'baru saja'));
+      statusEl.className = 'text-body-sm ' + (online ? 'text-success font-semibold' : 'text-light-on-surface-variant');
+      document.getElementById('user-info-initials').textContent = d.initials || '';
+      const img = document.getElementById('user-info-img');
+      if (d.avatar) { img.src = d.avatar; img.removeAttribute('hidden'); } else { img.setAttribute('hidden', ''); }
+      document.getElementById('user-info-user-id').value = d.userId || '';
+      document.getElementById('user-info-chat-btn').closest('form').style.display =
+        Number(d.userId) === {{ $user->id }} ? 'none' : '';
+      document.getElementById('user-info-modal').removeAttribute('hidden');
+    });
+  });
+  document.getElementById('user-info-modal')?.addEventListener('click', (e) => {
+    if (e.target.id === 'user-info-modal') e.target.setAttribute('hidden', '');
+  });
+</script>
 @endsection

@@ -353,8 +353,14 @@
                class="group relative max-w-[85%] lg:max-w-lg rounded-lg px-gutter-lg py-gutter-md shadow-sm {{ $isMine ? 'self-end bg-light-primary-container text-light-on-primary rounded-tr-sm' : 'self-start bg-light-surface-container-lowest dark:bg-dark-surface-container text-light-on-surface dark:text-dark-on-surface rounded-tl-sm border border-light-outline-variant/40 dark:border-dark-outline-variant/40' }}">
 @if(!$isMine && $activeConversation->isGroup())
               <div class="flex items-center gap-1.5 mb-1">
-                @include('partials.avatar', ['url' => $msg->sender->avatar_url, 'user_id' => $msg->sender->id, 'state' => $msg->sender->avatar_state, 'initials' => $msg->sender->initials, 'alt' => $msg->sender->name, 'class' => 'w-5 h-5 text-[9px]'])
-                <p class="text-label-md text-light-primary dark:text-dark-primary">{{ $msg->sender->name }}</p>
+                <button type="button" data-user-info-id="{{ $msg->sender->id }}" title="Info {{ $msg->sender->name }}"
+                        onclick="window.openUserInfo({{ $msg->sender->id }})"
+                        class="shrink-0 rounded-full cursor-pointer hover:opacity-80 transition-opacity">
+                  @include('partials.avatar', ['url' => $msg->sender->avatar_url, 'user_id' => $msg->sender->id, 'state' => $msg->sender->avatar_state, 'initials' => $msg->sender->initials, 'alt' => $msg->sender->name, 'class' => 'w-5 h-5 text-[9px]'])
+                </button>
+                <button type="button" data-private-user-id="{{ $msg->sender->id }}" title="Chat private dengan {{ $msg->sender->name }}"
+                        onclick="window.openPrivateChat({{ $msg->sender->id }})"
+                        class="text-label-md text-light-primary dark:text-dark-primary text-left cursor-pointer hover:underline">{{ $msg->sender->name }}</button>
               </div>
             @endif
 
@@ -534,6 +540,26 @@
           </button>
         </form>
       @endforeach
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Info Anggota Grup (klik avatar) -->
+<div id="user-info-modal" hidden class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-gutter-lg">
+  <div class="w-full max-w-sm bg-light-surface-container-lowest dark:bg-dark-surface-container rounded-xl border border-light-outline-variant shadow-xl p-gutter-xl flex flex-col items-center gap-gutter-md text-center">
+    <div id="user-info-avatar" class="w-24 h-24"></div>
+    <div>
+      <h2 id="user-info-name" class="font-headline text-headline-sm text-light-on-surface dark:text-dark-on-surface"></h2>
+      <p id="user-info-role" class="text-body-md text-light-on-surface-variant"></p>
+      <p id="user-info-status" class="text-body-sm"></p>
+    </div>
+    <div class="flex items-center gap-gutter-sm w-full">
+      <button type="button" onclick="document.getElementById('user-info-modal').setAttribute('hidden','')"
+              class="flex-1 px-gutter-lg py-gutter-sm rounded-full bg-light-surface-container text-light-on-surface text-label-lg cursor-pointer hover:bg-light-surface-variant">Tutup</button>
+      <button type="button" id="user-info-chat-btn"
+              class="flex-1 px-gutter-lg py-gutter-sm rounded-full bg-light-primary text-light-on-primary text-label-lg cursor-pointer hover:opacity-90">
+        <span class="material-symbols-outlined text-[18px] align-middle">chat</span> Chat
+      </button>
     </div>
   </div>
 </div>
@@ -1041,6 +1067,10 @@
               'avatar_state' => $p->avatar_state,
               'avatar_animations' => $p->avatar_animation_urls,
               'division' => $p->division,
+              'job_title' => $p->job_title,
+              'group_role' => $p->pivot->role ?? 'member',
+              'is_online' => (bool) $p->is_online,
+              'last_seen_label' => $p->last_seen_at?->diffForHumans(),
           ])->values()
           : [];
     @endphp
@@ -1372,6 +1402,58 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       markCurrentConversationRead();
       return false;
     };
+
+    // Clicking a group member's NAME opens the private chat with them
+    // (existing conversation reused, created + worker-registered if new).
+    let openingPrivateFor = null;
+    window.openPrivateChat = async function (userId) {
+      userId = Number(userId);
+      if (!userId || userId === {{ $user->id }} || openingPrivateFor === userId) return false;
+      openingPrivateFor = userId;
+      document.getElementById('user-info-modal')?.setAttribute('hidden', '');
+      try {
+        const res = await fetch('{{ route('chat.start-private') }}', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrfToken, 'Accept': 'application/json' },
+          body: JSON.stringify({ user_id: userId }),
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.conversation_id) {
+          await window.openConversation(null, data.conversation_id, data.url || `/chat/${data.conversation_id}`);
+          openingPrivateFor = null;
+          return false;
+        }
+      } catch (e) {}
+      openingPrivateFor = null;
+      return false;
+    };
+
+    // Clicking a group member's AVATAR shows their info panel instead.
+    window.openUserInfo = function (userId) {
+      userId = Number(userId);
+      const member = (currentGroupMembers || []).find((m) => Number(m.id) === userId);
+      if (!member) return false;
+      const modal = document.getElementById('user-info-modal');
+      if (!modal) return false;
+      document.getElementById('user-info-avatar').innerHTML =
+        avatarHtml(member.avatar_url, member.initials, member.name, 'w-24 h-24 text-display-lg', null, member.id, member.avatar_state);
+      document.getElementById('user-info-name').textContent = member.name;
+      const roleBits = [member.job_title, member.division].filter(Boolean);
+      if (member.group_role === 'admin') roleBits.push('Admin Grup');
+      document.getElementById('user-info-role').textContent = roleBits.join(' • ');
+      const statusEl = document.getElementById('user-info-status');
+      statusEl.textContent = member.is_online
+        ? 'online'
+        : ('terakhir dilihat ' + (member.last_seen_label || 'baru saja'));
+      statusEl.className = 'text-body-sm ' + (member.is_online ? 'text-success font-semibold' : 'text-light-on-surface-variant');
+      const chatBtn = document.getElementById('user-info-chat-btn');
+      chatBtn.onclick = () => window.openPrivateChat(member.id);
+      modal.removeAttribute('hidden');
+      return false;
+    };
+    document.getElementById('user-info-modal')?.addEventListener('click', (e) => {
+      if (e.target.id === 'user-info-modal') e.target.setAttribute('hidden', '');
+    });
 
     window.addEventListener('popstate', (e) => {
       if (e.state?.convId) {
@@ -1707,7 +1789,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
 
       let html = '';
       if (!m.is_mine && currentIsGroup) {
-        html += `<div class="flex items-center gap-1.5 mb-1">${avatarHtml(m.sender_avatar_url, m.sender_initials, m.sender_name, 'w-5 h-5 text-[9px]', null, m.sender_id, m.sender_avatar_state)}<p class="text-label-md text-light-primary">${escapeHtml(m.sender_name)}</p></div>`;
+        html += `<div class="flex items-center gap-1.5 mb-1"><button type="button" data-user-info-id="${m.sender_id}" title="Info ${escapeHtml(m.sender_name)}" onclick="window.openUserInfo(${m.sender_id})" class="shrink-0 rounded-full cursor-pointer hover:opacity-80 transition-opacity">${avatarHtml(m.sender_avatar_url, m.sender_initials, m.sender_name, 'w-5 h-5 text-[9px]', null, m.sender_id, m.sender_avatar_state)}</button><button type="button" data-private-user-id="${m.sender_id}" title="Chat private dengan ${escapeHtml(m.sender_name)}" onclick="window.openPrivateChat(${m.sender_id})" class="text-label-md text-light-primary text-left cursor-pointer hover:underline">${escapeHtml(m.sender_name)}</button></div>`;
       }
       if (m.reply_to) {
         html += `<div class="px-gutter-md py-gutter-sm mb-gutter-sm rounded ${m.is_mine ? 'bg-black/15 border-l-4 border-white/70' : 'bg-light-surface-container-low border-l-4 border-light-primary'}"><p class="text-label-md">${escapeHtml(m.reply_to.sender_name)}</p><p class="text-body-sm truncate">${escapeHtml(m.reply_to.body)}</p></div>`;

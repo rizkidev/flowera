@@ -217,6 +217,10 @@ class ChatController extends Controller
                     'avatar_state' => $p->avatar_state,
                     'avatar_animations' => $p->avatar_animation_urls,
                     'division' => $p->division,
+                    'job_title' => $p->job_title,
+                    'group_role' => $p->pivot->role ?? 'member',
+                    'is_online' => (bool) $p->is_online,
+                    'last_seen_label' => $p->last_seen_at?->diffForHumans(),
                 ])->values()
                 : [],
             'name' => $conversation->displayNameFor($user->id),
@@ -239,7 +243,7 @@ class ChatController extends Controller
         ]);
     }
 
-    public function startPrivate(Request $request): RedirectResponse
+    public function startPrivate(Request $request): JsonResponse|RedirectResponse
     {
         $data = $request->validate([
             'user_id' => ['required', 'integer', 'exists:users,id'],
@@ -249,6 +253,9 @@ class ChatController extends Controller
         $targetUser = User::findOrFail($data['user_id']);
 
         if ($targetUser->id === $currentUser->id) {
+            if ($request->expectsJson()) {
+                return response()->json(['ok' => false, 'message' => 'Tidak bisa chat private dengan diri sendiri.'], 422);
+            }
             return redirect()->route('chat.index');
         }
 
@@ -269,7 +276,15 @@ class ChatController extends Controller
             $existing->participantRecords()
                 ->where('user_id', $currentUser->id)
                 ->update(['is_archived' => false]);
+            $this->registerWorkerParticipants($existing, [$currentUser->id, $targetUser->id]);
 
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'ok' => true, 'created' => false,
+                    'conversation_id' => $existing->id,
+                    'url' => route('chat.show', $existing),
+                ]);
+            }
             return redirect()->route('chat.show', $existing);
         }
 
@@ -286,19 +301,33 @@ class ChatController extends Controller
             $targetUser->id => ['role' => 'member', 'joined_at' => now()],
         ]);
 
-        // Auto-register private conversation if either participant is an approved Muse worker
-        if (\Illuminate\Support\Facades\Schema::hasTable('muse_workers')) {
-            $workers = \App\Models\MuseWorker::where('status', 'approved')
-                ->whereIn('flowera_user_id', [$currentUser->id, $targetUser->id])
-                ->get();
-            foreach ($workers as $worker) {
-                if (! $worker->allConversations()->where('conversations.id', $conversation->id)->exists()) {
-                    $worker->allConversations()->attach($conversation->id, ['is_disabled' => false]);
-                }
+        $this->registerWorkerParticipants($conversation, [$currentUser->id, $targetUser->id]);
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => true, 'created' => true,
+                'conversation_id' => $conversation->id,
+                'url' => route('chat.show', $conversation),
+            ], 201);
+        }
+        return redirect()->route('chat.show', $conversation);
+    }
+
+    /** Auto-register a private conversation as a task for any approved
+     *  Muse worker taking part, so the worker can reply right away. */
+    private function registerWorkerParticipants(Conversation $conversation, array $userIds): void
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasTable('muse_workers')) {
+            return;
+        }
+        $workers = \App\Models\MuseWorker::where('status', 'approved')
+            ->whereIn('flowera_user_id', $userIds)
+            ->get();
+        foreach ($workers as $worker) {
+            if (! $worker->allConversations()->where('conversations.id', $conversation->id)->exists()) {
+                $worker->allConversations()->attach($conversation->id, ['is_disabled' => false]);
             }
         }
-
-        return redirect()->route('chat.show', $conversation);
     }
 
     public function sendMessage(Request $request, Conversation $conversation): JsonResponse|RedirectResponse
