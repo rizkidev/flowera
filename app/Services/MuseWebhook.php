@@ -78,9 +78,10 @@ class MuseWebhook
                 'sender_role' => $sender->role,
                 'sender_is_founder' => $sender->role === 'founder',
                 'body' => $message->body,
-                'attachment_url' => $message->attachment_path ? url("/api/worker/conversations/{$conversation->id}/messages/{$message->id}/attachment") : null,
+                'attachment_url' => $message->attachment_path && ! $message->attachmentExpired() ? url("/api/worker/conversations/{$conversation->id}/messages/{$message->id}/attachment") : null,
                 'attachment_name' => $message->attachment_name,
                 'attachment_type' => $message->attachment_type,
+                ...AttachmentRetention::payload($message),
                 ...MessageAlbum::payload($message, fn (Message $s) => url("/api/worker/conversations/{$conversation->id}/messages/{$s->id}/attachment")),
                 'reply_to_id' => $message->reply_to_id,
                 'reply_to' => $message->replyTo ? [

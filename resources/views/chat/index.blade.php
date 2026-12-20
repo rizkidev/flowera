@@ -354,7 +354,7 @@
               // WhatsApp album: render siblings once as one grid
               // bubble; later siblings in the window are skipped.
               $albumSiblings = ($msg->album_id ?? null)
-                  ? \App\Services\MessageAlbum::siblings($msg)->filter(fn ($m) => $m->attachment_path)->values()
+                  ? \App\Services\MessageAlbum::siblings($msg)->filter(fn ($m) => $m->attachment_path && ! $m->attachmentExpired())->values()
                   : collect();
               $isAlbum = $albumSiblings->count() > 1;
               if ($isAlbum && isset($seenAlbums[$msg->album_id])) {
@@ -431,6 +431,14 @@
                     @endif
                   </div>
                 @endforeach
+              </div>
+            @elseif($msg->attachmentExpired() && ! $msg->deleted_for_everyone_at)
+              <div class="mb-2 flex items-center gap-3 px-3 py-2.5 rounded-lg {{ $isMine ? 'bg-black/15 text-white' : 'bg-light-surface-container-low dark:bg-dark-surface-container-high text-light-on-surface' }}">
+                <span class="material-symbols-outlined text-[20px] shrink-0">schedule</span>
+                <div class="min-w-0 flex-1">
+                  <p class="text-body-sm font-semibold truncate">{{ $msg->attachment_name ?? 'Lampiran' }}</p>
+                  <p class="text-label-sm opacity-80">File kedaluwarsa — file hanya tersimpan 7 hari</p>
+                </div>
               </div>
             @elseif($msg->attachment_path)
               @php
@@ -817,6 +825,29 @@
     else if (outcome === 'dismissed') hidePwaBanner(true);
   });
 
+  // Inline-media type with extension fallback: a stored
+  // attachment_type may be generic (hosting detector did not know
+  // WebP), and a picked file's browser type may be empty. Without
+  // this, WebP rendered as a download-only document instead of an
+  // image in the bubble, album grid, and lightbox.
+  function attachmentMimeOf(type, name) {
+    let t = String(type || '').toLowerCase().split(';')[0].trim();
+    if (t === 'image/x-webp') t = 'image/webp';
+    if (t && t !== 'application/octet-stream' && t !== 'binary/octet-stream') return t;
+    const ext = String(name || '').split('.').pop().toLowerCase();
+    const byExt = {
+      jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif',
+      webp: 'image/webp', bmp: 'image/bmp', avif: 'image/avif',
+      heic: 'image/heic', heif: 'image/heif',
+      mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime',
+      webm: 'video/webm', mkv: 'video/x-matroska', avi: 'video/x-msvideo', '3gp': 'video/3gpp',
+      mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', opus: 'audio/opus',
+      m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac',
+    };
+    return byExt[ext] || t || 'application/octet-stream';
+  }
+  window.__floweraAttachmentMimeOf = attachmentMimeOf;
+
   // Media viewer with album navigation: swipe, arrows, keyboard.
   window.__floweraViewerAlbum = [];
   window.__floweraViewerIndex = 0;
@@ -851,7 +882,8 @@
   };
   window.openMediaViewer = function (type, url, title, albumItems, albumIndex) {
     const items = (albumItems && albumItems.length)
-      ? albumItems.filter((a) => String(a.type || '').startsWith('image/') || String(a.type || '').startsWith('video/'))
+      ? albumItems.map((a) => ({ ...a, type: attachmentMimeOf(a.type, a.name) }))
+          .filter((a) => a.type.startsWith('image/') || a.type.startsWith('video/'))
       : [{ url, name: title, type: type === 'video' ? 'video/mp4' : 'image/jpeg' }];
     if (!items.length) return;
     window.__floweraViewerAlbum = items;
@@ -2193,7 +2225,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         text: document.getElementById('reply-text')?.textContent || 'Lampiran',
       } : null;
       const actionUrl = msgForm.action;
-      const CHUNK_THRESHOLD = 10 * 1024 * 1024; // >10 MB: chunked upload
+      const CHUNK_THRESHOLD = 512 * 1024; // >512 KB: chunked (direct dies with 413 at hosting post_max_size)
 
       const albumId = pickedItems.length > 1
         ? (window.crypto?.randomUUID ? window.crypto.randomUUID()
@@ -2232,11 +2264,11 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         album_id: albumId,
         album_attachments: pickedItems.map((item, i) => ({
           id: 'temp-' + i, url: item.url, name: item.file.name,
-          type: item.file.type || '', position: i,
+          type: attachmentMimeOf(item.file.type, item.file.name), position: i,
         })),
         attachment_name: pickedItems[0]?.file.name || null,
         attachment_url: pickedItems[0]?.url || null,
-        attachment_type: pickedItems[0]?.file.type || null,
+        attachment_type: pickedItems[0] ? attachmentMimeOf(pickedItems[0].file.type, pickedItems[0].file.name) : null,
         time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }).replace(':', '.'),
         status: 'sending',
       };
@@ -2403,8 +2435,8 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
         const file = job.file;
         job.abortController = new AbortController();
         const signal = job.abortController.signal;
-        // 1 MiB chunks stay under shared-hosting PHP upload limits.
-        const chunkSize = 1024 * 1024;
+        // 1 MiB chunks stay under shared-hosting PHP upload limits (live-verified).
+        const chunkSize = 1024 * 1024; // 1 MiB, matches server
         const totalChunks = Math.ceil(file.size / chunkSize);
         const resumeKey = `flowera_upload_${sendingConvId}_${file.name}_${file.size}_${file.lastModified}`;
         let savedUploadId = null;
@@ -2519,8 +2551,19 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
             throw new Error('Format file .' + ext + ' tidak didukung. Format yang didukung: video (mp4, mov, webm, mkv), gambar, audio, dokumen, dan arsip (zip/rar/7z).');
           }
         }
-        const message = (job.file && job.file.size > CHUNK_THRESHOLD)
-          ? await sendChunked(job) : await sendDirect(job);
+        let message;
+        if (job.file && job.file.size > CHUNK_THRESHOLD) {
+          message = await sendChunked(job);
+        } else {
+          try {
+            message = await sendDirect(job);
+          } catch (err) {
+            // Hosting rejected even a small direct request (413):
+            // retry the same file through chunked upload.
+            if (!job.file || !/413|terlalu besar/i.test(err?.message || '')) throw err;
+            message = await sendChunked(job);
+          }
+        }
         finishJob(job, message);
       };
 
@@ -2646,7 +2689,7 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       const list = items || [];
       const extra = list.length - 4;
       const tiles = list.slice(0, 4).map((tile, i) => {
-        const type = String(tile.type || '');
+        const type = attachmentMimeOf(tile.type, tile.name);
         const name = escapeHtml(tile.name || 'Lampiran');
         const span = (list.length === 3 && i === 0) ? 'row-span-2 aspect-auto' : '';
         let inner = '';
@@ -2689,8 +2732,10 @@ ${avatarHtml(m.avatar_url, m.initials, m.name, 'w-7 h-7 text-label-sm', null, m.
       }
       if (isAlbum) {
         html += albumGridHtml(albumItems, m.is_mine);
+      } else if (m.attachment_expired || (m.album_expired_count > 0 && !albumItems.length)) {
+        html += `<div class="mb-2 flex items-center gap-3 px-3 py-2.5 rounded-lg ${m.is_mine ? 'bg-black/15 text-white' : 'bg-light-surface-container-low text-light-on-surface'}"><span class="material-symbols-outlined text-[20px] shrink-0">schedule</span><div class="min-w-0 flex-1"><p class="text-body-sm font-semibold truncate">${escapeHtml(m.attachment_name || 'Lampiran')}</p><p class="text-label-sm opacity-80">File kedaluwarsa — file hanya tersimpan 7 hari</p></div></div>`;
       } else if (m.attachment_url) {
-        const attType = m.attachment_type || '';
+        const attType = attachmentMimeOf(m.attachment_type, m.attachment_name);
         const attName = escapeHtml(m.attachment_name || 'Lampiran');
         if (attType.startsWith('image/')) {
           html += `<div class="mb-2"><img src="${m.attachment_url}" alt="${attName}" onclick="window.openMediaViewer('image', '${m.attachment_url}', '${attName.replace(/'/g, "\\'")}')" class="max-h-64 w-full rounded-lg object-cover cursor-pointer hover:opacity-95 transition-opacity"></div>`;

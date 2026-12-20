@@ -49,14 +49,19 @@ class MessageAlbum
      */
     public static function payload(Message $message, callable $urlFor): array
     {
-        $siblings = static::siblings($message)
-            ->filter(fn (Message $m) => $m->attachment_path && ! $m->deleted_for_everyone_at)
+        $all = static::siblings($message);
+        $siblings = $all
+            ->filter(fn (Message $m) => $m->attachment_path && ! $m->deleted_for_everyone_at
+                && ! AttachmentRetention::isExpired($m))
             ->values();
 
         return [
             'album_id' => $message->album_id,
             'album_position' => $message->album_position !== null ? (int) $message->album_position : null,
             'album_count' => $siblings->count(),
+            'album_expired_count' => $all
+                ->filter(fn (Message $m) => AttachmentRetention::isExpired($m))
+                ->count(),
             'album_attachments' => $siblings->map(fn (Message $m) => [
                 'id' => $m->id,
                 'url' => $urlFor($m),

@@ -49,12 +49,18 @@ $servePublicFile = function (\Illuminate\Http\Request $request, string $path) {
             $message->conversation->participants()->where('users.id', $userId)->exists(),
             403
         );
+        // Shared chat files live 7 days; refuse even if the daily
+        // prune has not physically deleted the file yet. Avatars
+        // never match a message, so they are unaffected.
+        abort_if($message->attachmentExpired(), 410);
     } elseif (! str_starts_with($relative, 'avatars/')) {
         // Unmapped files are not public; avatars are the only shared assets.
         abort(404);
     }
 
-    $mime = mime_content_type($fullPath) ?: 'application/octet-stream';
+    // Magic-byte detection: hosting libmagic may report WebP as
+    // octet-stream, which would force a download instead of inline.
+    $mime = \App\Services\AttachmentMime::detect($fullPath, $message?->attachment_name ?? $relative);
     $dangerous = in_array($mime, [
         'image/svg+xml', 'text/html', 'application/xhtml+xml',
         'text/xml', 'application/xml', 'text/javascript',
@@ -165,7 +171,7 @@ Route::post('/api/worker/conversations/{conversation}/attachments', [ChunkedUplo
     ->name('api.worker.attachments.store');
 
 // Worker chunked resumable upload (bearer token, no CSRF): large
-// videos up to 100 GB in 1 MiB chunks, subject to hosting disk
+// videos up to 100 GB in 512 KiB chunks, subject to hosting disk
 // quota, instead of one request that dies on the PHP size limit.
 Route::post('/api/worker/conversations/{conversation}/attachments/chunked/init', [ChunkedUploadController::class, 'init'])
     ->middleware('throttle:120,1')

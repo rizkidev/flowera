@@ -41,6 +41,7 @@ class SettingsController extends Controller
 
         $userAttachments = Message::where('sender_id', $user->id)
             ->whereNotNull('attachment_path')
+            ->where('created_at', '>', \App\Services\AttachmentRetention::cutoff())
             ->latest('id')
             ->take(100)
             ->get();

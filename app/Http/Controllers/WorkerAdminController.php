@@ -1134,18 +1134,115 @@ class WorkerAdminController extends Controller
         }
 
         $conversationId = $message->conversation_id;
-        $message->update([
-            'body' => null,
-            'attachment_path' => null,
-            'attachment_name' => null,
-            'attachment_type' => null,
-            'attachment_size' => null,
-            'deleted_for_everyone_at' => now(),
+
+        // Album siblings each carry their own attachment file, so
+        // deleting an album message must free every sibling file,
+        // not just the clicked one, or storage keeps filling up.
+        $targets = $message->album_id
+            ? MessageAlbum::siblings($message)
+            : collect([$message]);
+        $targetIds = $targets->pluck('id')->all();
+
+        // Delete the physical files BEFORE nulling the DB columns:
+        // once attachment_path is gone the file can never be found
+        // again and becomes orphaned storage. A path still referenced
+        // by a message outside this delete set is kept on disk.
+        $freedBytes = 0;
+        $deletedFiles = 0;
+        $failedMessageIds = [];
+        $handledPaths = [];
+        foreach ($targets as $target) {
+            $path = $target->attachment_path;
+            if (! $path || isset($handledPaths[$path])) {
+                continue;
+            }
+            $handledPaths[$path] = true;
+
+            $stillReferenced = Message::where('attachment_path', $path)
+                ->whereNotIn('id', $targetIds)
+                ->exists();
+            if ($stillReferenced) {
+                continue;
+            }
+
+            $result = $this->deleteAttachmentFile($path);
+            if ($result['deleted']) {
+                $deletedFiles++;
+                $freedBytes += $result['bytes'];
+            } elseif (! $result['missing']) {
+                // Keep this target's attachment columns so the
+                // delete can be retried instead of orphaning it.
+                $failedMessageIds[] = $target->id;
+            }
+        }
+
+        foreach ($targets as $target) {
+            $fields = [
+                'body' => null,
+                'deleted_for_everyone_at' => now(),
+            ];
+            if (! in_array($target->id, $failedMessageIds, true)) {
+                $fields += [
+                    'attachment_path' => null,
+                    'attachment_name' => null,
+                    'attachment_type' => null,
+                    'attachment_size' => null,
+                ];
+            }
+            $target->update($fields);
+        }
+
+        $this->log($user, "menghapus pesan #{$message->id} di percakapan #{$conversationId} lewat API admin, {$deletedFiles} file lampiran dihapus dari storage ({$freedBytes} byte bebas)");
+
+        return $this->json([
+            'ok' => $failedMessageIds === [],
+            'deleted_message_id' => $message->id,
+            'deleted_message_ids' => $targetIds,
+            'conversation_id' => $conversationId,
+            'deleted_files' => $deletedFiles,
+            'freed_bytes' => $freedBytes,
+            'failed_message_ids' => $failedMessageIds,
         ]);
+    }
 
-        $this->log($user, "menghapus pesan #{$message->id} di percakapan #{$conversationId} lewat API admin");
+    /**
+     * Physically delete one attachment from the public disk.
+     * Only paths inside attachments/ are ever unlinked, and the
+     * resolved real path must stay under storage/app/public, so a
+     * crafted attachment_path (../, absolute, symlink) can never
+     * delete files outside the attachment store.
+     *
+     * @return array{deleted: bool, missing: bool, bytes: int}
+     */
+    private function deleteAttachmentFile(string $path): array
+    {
+        $relative = ltrim(str_replace('\\', '/', $path), '/');
+        if (! str_starts_with($relative, 'attachments/')
+            || str_contains($relative, "\0")) {
+            return ['deleted' => false, 'missing' => false, 'bytes' => 0];
+        }
 
-        return $this->json(['ok' => true, 'deleted_message_id' => $message->id, 'conversation_id' => $conversationId]);
+        $base = realpath(storage_path('app/public'));
+        if ($base === false) {
+            return ['deleted' => false, 'missing' => false, 'bytes' => 0];
+        }
+
+        $fullPath = realpath($base . DIRECTORY_SEPARATOR . $relative);
+        if ($fullPath === false) {
+            // Already gone from disk: nothing to free, DB may null.
+            return ['deleted' => false, 'missing' => true, 'bytes' => 0];
+        }
+        if (! is_file($fullPath)
+            || ! str_starts_with($fullPath, $base . DIRECTORY_SEPARATOR . 'attachments' . DIRECTORY_SEPARATOR)) {
+            return ['deleted' => false, 'missing' => false, 'bytes' => 0];
+        }
+
+        $bytes = (int) (filesize($fullPath) ?: 0);
+        if (! @unlink($fullPath)) {
+            return ['deleted' => false, 'missing' => false, 'bytes' => 0];
+        }
+
+        return ['deleted' => true, 'missing' => false, 'bytes' => $bytes];
     }
 
     // ------------------------------------------------------------------
@@ -1544,12 +1641,13 @@ class WorkerAdminController extends Controller
                 'body' => $m->replyTo->body ?? ($m->replyTo->attachment_name ?? 'Lampiran'),
             ] : null,
             'body' => $m->deleted_for_everyone_at ? null : $m->body,
-            'attachment_url' => $m->attachment_path && ! $m->deleted_for_everyone_at
+            'attachment_url' => $m->attachment_path && ! $m->deleted_for_everyone_at && ! $m->attachmentExpired()
                 ? url("/api/worker/conversations/{$m->conversation_id}/messages/{$m->id}/attachment")
                 : null,
             'attachment_name' => $m->attachment_name,
             'attachment_type' => $m->attachment_type,
             'attachment_size' => $m->attachment_size,
+            ...\App\Services\AttachmentRetention::payload($m),
             ...MessageAlbum::payload($m, fn (Message $s) => url("/api/worker/conversations/{$s->conversation_id}/messages/{$s->id}/attachment")),
             'deleted_for_everyone_at' => $m->deleted_for_everyone_at?->toIso8601String(),
             ...MessageReceipts::payload($m),
@@ -1636,9 +1734,9 @@ class WorkerAdminController extends Controller
             . "- Create/Get Private Chat: POST {$baseUrl}/api/worker/conversations ({\"user_id\": <id>})\n"
             . "- Read Messages: GET {$baseUrl}/api/worker/conversations/{id}/messages?after_id=0\n"
             . "- Reply Message: POST {$baseUrl}/api/worker/conversations/{id}/messages ({\"body\": \"...\"}). To quote-reply a specific message like WhatsApp, add \"reply_to_id\": <message id from the same conversation>; message payloads carry reply_to_id, reply_to {id, sender_id, sender_name, body}, reply_to_sender_id, and reply_targets_me.\n"
-            . "- Send Attachment: POST {$baseUrl}/api/worker/conversations/{id}/attachments (form-data: file, or files[] for up to 100 files at once, caption, optional reply_to_id; caption/reply go on the first file; several files form one WhatsApp-style album bubble, payload carries album_id and album_attachments)\n"
-            . "- Send Large File/Video (over 8 MB, up to 100 GB per file subject to hosting disk quota): use chunked resumable upload with your Bearer token, never one huge request. POST {$baseUrl}/api/worker/conversations/{id}/attachments/chunked/init (JSON: original_name, total_size, total_chunks = ceil(total_size/1048576), caption, reply_to_id, mentioned_user_ids, mention_all, album_id, album_position, album_total, optional upload_id to resume) returns upload_id, chunk_size 1048576 and received_chunks; then POST {$baseUrl}/api/worker/attachments/chunked/{upload_id}/chunk (form-data: chunk_index, chunk = that 1 MiB slice) for every missing chunk, retrying failed chunks; GET {$baseUrl}/api/worker/attachments/chunked/{upload_id}/status shows received_chunks; finally POST {$baseUrl}/api/worker/attachments/chunked/{upload_id}/complete assembles the file and creates the message. Files over 100 GB or unsupported formats return a clear 422 error; if the hosting disk quota is too small the error says so.\n"
-            . "- Download Attachment: GET the attachment_url from a message with your Bearer token header; it points to /api/worker/conversations/{id}/messages/{message_id}/attachment and works for every conversation you participate in\n"
+            . "- Send Small Attachment (512 KB or less only): POST {$baseUrl}/api/worker/conversations/{id}/attachments (form-data: file, or files[] for up to 100 files at once, caption, optional reply_to_id; caption/reply go on the first file; several files form one WhatsApp-style album bubble, payload carries album_id and album_attachments)\n"
+            . "- Send Large File/Video (over 512 KB, NEVER use the direct attachment endpoint for these — one big request gets HTTP 413 from the hosting PHP limit; up to 100 GB per file subject to hosting disk quota): use chunked resumable upload with your Bearer token, never one huge request. POST {$baseUrl}/api/worker/conversations/{id}/attachments/chunked/init (JSON: original_name, total_size, total_chunks = ceil(total_size/1048576), caption, reply_to_id, mentioned_user_ids, mention_all, album_id, album_position, album_total, optional upload_id to resume) returns upload_id, chunk_size 1048576 and received_chunks; then POST {$baseUrl}/api/worker/attachments/chunked/{upload_id}/chunk (form-data: chunk_index, chunk = that 1 MiB slice) for every missing chunk, retrying failed chunks; GET {$baseUrl}/api/worker/attachments/chunked/{upload_id}/status shows received_chunks; finally POST {$baseUrl}/api/worker/attachments/chunked/{upload_id}/complete assembles the file and creates the message. Files over 100 GB or unsupported formats return a clear 422 error; if the hosting disk quota is too small the error says so.\n"
+            . "- Download Attachment: GET the attachment_url from a message with your Bearer token header; it points to /api/worker/conversations/{id}/messages/{message_id}/attachment and works for every conversation you participate in Shared chat files expire 7 days after the message was sent: payloads then carry attachment_expired=true with no attachment_url and downloads return 410, so fetch files you need promptly and keep your own copy.\n"
             . "- Change Your Profile Avatar: POST {$baseUrl}/api/worker/avatar-animations (multipart form-data, animated WebP/GIF max 2 MB each, at least one field: idle, working, building, waking, milestone). Upload your own animated character so your profile moves in chat; then set the current animation with POST {$baseUrl}/api/worker/avatar-state ({\"state\": \"working\"}).\n\n"
             . "REALTIME LISTENER (MANDATORY, ALWAYS ON):\n"
             . "- Poll {$receiverUrl}?after=N every 5 seconds, save the last seq, filter by your task conversation_ids, ignore your own sender_id ({$worker->flowera_user_id}), wake up only on matching events, then read & reply via API without a browser.\n"

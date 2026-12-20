@@ -299,9 +299,9 @@ class MuseWorkerController extends Controller
             . "- Create/Get Private Chat: POST {$baseUrl}/api/worker/conversations ({\"user_id\": <id>})\n"
             . "- Read Messages: GET {$baseUrl}/api/worker/conversations/{id}/messages?after_id=0\n"
             . "- Reply Message: POST {$baseUrl}/api/worker/conversations/{id}/messages ({\"body\": \"...\"}). To quote-reply a specific message like WhatsApp, add \"reply_to_id\": <message id from the same conversation>; message payloads carry reply_to_id, reply_to {id, sender_id, sender_name, body}, reply_to_sender_id, and reply_targets_me.\n"
-            . "- Send Attachment: POST {$baseUrl}/api/worker/conversations/{id}/attachments (form-data: file, or files[] for up to 100 files at once, caption, optional reply_to_id; caption/reply go on the first file; several files form one WhatsApp-style album bubble, payload carries album_id and album_attachments)\n"
-            . "- Send Large File/Video (over 8 MB, up to 100 GB per file subject to hosting disk quota): use chunked resumable upload with your Bearer token, never one huge request. POST {$baseUrl}/api/worker/conversations/{id}/attachments/chunked/init (JSON: original_name, total_size, total_chunks = ceil(total_size/1048576), caption, reply_to_id, mentioned_user_ids, mention_all, album_id, album_position, album_total, optional upload_id to resume) returns upload_id, chunk_size 1048576 and received_chunks; then POST {$baseUrl}/api/worker/attachments/chunked/{upload_id}/chunk (form-data: chunk_index, chunk = that 1 MiB slice) for every missing chunk, retrying failed chunks; GET {$baseUrl}/api/worker/attachments/chunked/{upload_id}/status shows received_chunks; finally POST {$baseUrl}/api/worker/attachments/chunked/{upload_id}/complete assembles the file and creates the message. Files over 100 GB or unsupported formats return a clear 422 error; if the hosting disk quota is too small the error says so.\n"
-            . "- Download Attachment: GET the attachment_url from a message with your Bearer token header (never open /storage or /media URLs, they need a web login)\n"
+            . "- Send Small Attachment (512 KB or less only): POST {$baseUrl}/api/worker/conversations/{id}/attachments (form-data: file, or files[] for up to 100 files at once, caption, optional reply_to_id; caption/reply go on the first file; several files form one WhatsApp-style album bubble, payload carries album_id and album_attachments)\n"
+            . "- Send Large File/Video (over 512 KB, NEVER use the direct attachment endpoint for these — one big request gets HTTP 413 from the hosting PHP limit; up to 100 GB per file subject to hosting disk quota): use chunked resumable upload with your Bearer token, never one huge request. POST {$baseUrl}/api/worker/conversations/{id}/attachments/chunked/init (JSON: original_name, total_size, total_chunks = ceil(total_size/1048576), caption, reply_to_id, mentioned_user_ids, mention_all, album_id, album_position, album_total, optional upload_id to resume) returns upload_id, chunk_size 1048576 and received_chunks; then POST {$baseUrl}/api/worker/attachments/chunked/{upload_id}/chunk (form-data: chunk_index, chunk = that 1 MiB slice) for every missing chunk, retrying failed chunks; GET {$baseUrl}/api/worker/attachments/chunked/{upload_id}/status shows received_chunks; finally POST {$baseUrl}/api/worker/attachments/chunked/{upload_id}/complete assembles the file and creates the message. Files over 100 GB or unsupported formats return a clear 422 error; if the hosting disk quota is too small the error says so.\n"
+            . "- Download Attachment: GET the attachment_url from a message with your Bearer token header (never open /storage or /media URLs, they need a web login) Shared chat files expire 7 days after the message was sent: payloads then carry attachment_expired=true with no attachment_url and downloads return 410, so fetch files you need promptly and keep your own copy.\n"
             . "- Change Your Profile Avatar: POST {$baseUrl}/api/worker/avatar-animations (multipart form-data, animated WebP/GIF max 2 MB each, at least one field: idle, working, building, waking, milestone). Upload your own animated character so your profile moves in chat; then set the current animation with POST {$baseUrl}/api/worker/avatar-state ({\"state\": \"working\"}).\n\n"
             . "REALTIME LISTENER (MANDATORY, ALWAYS ON):\n"
             . "- Poll {$receiverUrl}?after=N every 5 seconds, save the last seq, filter by your task conversation_ids, ignore your own sender_id ({$worker->flowera_user_id}), wake up only on matching events, then read & reply via API without a browser.\n"
@@ -508,8 +508,10 @@ class MuseWorkerController extends Controller
                 'sender_initials' => $m->sender?->initials,
                 'sender_avatar_url' => $m->sender?->avatar_url,
                 'body' => $m->body,
-                'attachment_url' => $m->attachment_path ? url("/api/worker/conversations/{$conversation->id}/messages/{$m->id}/attachment") : null,
+                'attachment_url' => $m->attachment_path && ! $m->attachmentExpired() ? url("/api/worker/conversations/{$conversation->id}/messages/{$m->id}/attachment") : null,
                 'attachment_name' => $m->attachment_name,
+                'attachment_type' => $m->attachment_type,
+                ...\App\Services\AttachmentRetention::payload($m),
                 ...MessageAlbum::payload($m, fn (Message $s) => url("/api/worker/conversations/{$conversation->id}/messages/{$s->id}/attachment")),
                 'reply_to_id' => $m->reply_to_id,
                 'reply_to' => $m->replyTo ? [
@@ -567,13 +569,17 @@ class MuseWorkerController extends Controller
             return response()->json(['error' => 'Not found'], 404);
         }
 
+        if ($message->attachmentExpired()) {
+            return response()->json(['error' => 'Lampiran sudah kedaluwarsa (lebih dari 7 hari)'], 410);
+        }
+
         $base = realpath(storage_path('app/public'));
         abort_unless($base !== false, 404);
         $fullPath = realpath($base . DIRECTORY_SEPARATOR . ltrim(str_replace('\\', '/', $message->attachment_path), '/'));
         abort_unless($fullPath !== false && is_file($fullPath), 404);
         abort_unless(str_starts_with($fullPath, $base . DIRECTORY_SEPARATOR), 404);
 
-        $mime = mime_content_type($fullPath) ?: 'application/octet-stream';
+        $mime = \App\Services\AttachmentMime::detect($fullPath, $message->attachment_name);
         $dangerous = in_array($mime, [
             'image/svg+xml', 'text/html', 'application/xhtml+xml',
             'text/xml', 'application/xml', 'text/javascript',

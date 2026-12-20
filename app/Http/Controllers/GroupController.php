@@ -84,6 +84,7 @@ class GroupController extends Controller
 
         $mediaMessages = $conversation->messages()
             ->whereNotNull('attachment_path')
+            ->where('created_at', '>', \App\Services\AttachmentRetention::cutoff())
             ->latest('id')
             ->take(60)
             ->get();

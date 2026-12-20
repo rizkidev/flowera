@@ -371,11 +371,11 @@ class ChatController extends Controller
             'reply_to_id' => ['nullable', 'integer',
                 \Illuminate\Validation\Rule::exists('messages', 'id')
                     ->where('conversation_id', $conversation->id)],
-            'attachment' => ['nullable', 'file', 'max:10240'],
+            'attachment' => ['nullable', 'file', 'max:512'], // >512 KB must use chunked upload (hosting 413)
             // Multi-media send: up to 100 files in one request, each
             // becomes its own message (caption/reply on the first).
             'attachments' => ['nullable', 'array', 'max:100'],
-            'attachments.*' => ['file', 'max:10240'],
+            'attachments.*' => ['file', 'max:512'],
             'client_message_id' => ['nullable', 'string', 'max:128'],
             // WhatsApp album: parallel per-file sends share one
             // album_id; position keeps the picked order.
@@ -428,7 +428,7 @@ class ChatController extends Controller
                 $attachmentData = [
                     'attachment_path' => $file->store('attachments', 'public'),
                     'attachment_name' => $file->getClientOriginalName(),
-                    'attachment_type' => $file->getMimeType(),
+                    'attachment_type' => \App\Services\AttachmentMime::detect($file->getRealPath() ?: '', $file->getClientOriginalName()),
                     'attachment_size' => $file->getSize(),
                 ];
             }
@@ -833,9 +833,10 @@ class ChatController extends Controller
             'sender_avatar_animations' => $m->sender->avatar_animation_urls,
             'is_mine' => $m->sender_id === $currentUserId,
             'body' => $m->body,
-            'attachment_url' => $m->attachment_path ? url('/media/' . $m->attachment_path) : null,
+            'attachment_url' => $m->attachment_path && ! $m->attachmentExpired() ? url('/media/' . $m->attachment_path) : null,
             'attachment_name' => $m->attachment_name,
             'attachment_type' => $m->attachment_type,
+            ...\App\Services\AttachmentRetention::payload($m),
             ...MessageAlbum::payload($m, fn (Message $s) => url('/media/' . $s->attachment_path)),
             'reply_to' => $m->replyTo ? [
                 'id' => $m->replyTo->id,

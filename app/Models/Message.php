@@ -27,6 +27,28 @@ class Message extends Model
         'deleted_for_everyone_at',
     ];
 
+    /**
+     * Stored attachment_type, repaired at read time: rows saved
+     * before AttachmentMime existed may hold application/octet-stream
+     * for a WebP the hosting detector did not know, which rendered
+     * as a download-only document. Falling back to the original
+     * extension makes those messages display inline again.
+     */
+    public function getAttachmentTypeAttribute($value): ?string
+    {
+        if ($value === null && ! $this->attachment_name) {
+            return null;
+        }
+
+        return \App\Services\AttachmentMime::normalize($value, $this->attachment_name);
+    }
+
+    /** Shared chat files expire 7 days after the message was sent. */
+    public function attachmentExpired(): bool
+    {
+        return \App\Services\AttachmentRetention::isExpired($this);
+    }
+
     protected function casts(): array
     {
         return [
