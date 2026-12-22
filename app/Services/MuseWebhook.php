@@ -24,7 +24,7 @@ class MuseWebhook
             return;
         }
 
-        $approvedWorkers = MuseWorker::where('status', 'approved')
+        $approvedWorkers = MuseWorker::where('status', 'approved')->where('workspace_id', $conversation->workspace_id)
             ->with('conversations:id')
             ->get();
 
@@ -70,6 +70,7 @@ class MuseWebhook
                     ? ($conversation->name ?? 'Grup FlowEra')
                     : $sender->name,
                 'is_group' => $conversation->isGroup(),
+                'workspace_id' => $conversation->workspace_id,
             ],
             'message' => [
                 'id' => $message->id,

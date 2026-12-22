@@ -6,6 +6,7 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -35,6 +36,8 @@ class User extends Authenticatable
     ];
 
     protected $fillable = [
+        'workspace_id',
+        'google_id',
         'name',
         'email',
         'password',
@@ -159,6 +162,39 @@ class User extends Authenticatable
             'suspended' => 'Suspended',
             default => 'Pending',
         };
+    }
+
+    public function workspace(): BelongsTo
+    {
+        return $this->belongsTo(Workspace::class);
+    }
+
+    /** Founder/super/co-admin keep global access (Anto must not break). */
+    public function isGlobalAdmin(): bool
+    {
+        return in_array(strtolower((string) $this->role), ['founder', 'super_admin', 'co_admin'], true);
+    }
+
+    public function scopeSameWorkspaceAs(Builder $query, User $viewer): Builder
+    {
+        return $viewer->isGlobalAdmin() ? $query : $query->where('workspace_id', $viewer->workspace_id);
+    }
+
+    public function canAccessUser(User $target): bool
+    {
+        return $this->isGlobalAdmin() || ($this->workspace_id && (int) $this->workspace_id === (int) $target->workspace_id);
+    }
+
+    public function ensureWorkspace(): Workspace
+    {
+        if ($this->workspace_id && $this->workspace) return $this->workspace;
+        $workspace = Workspace::create([
+            'name' => 'Workspace ' . $this->name,
+            'slug' => 'ws-' . $this->id . '-' . \Illuminate\Support\Str::lower(\Illuminate\Support\Str::random(6)),
+            'owner_user_id' => $this->id,
+        ]);
+        $this->forceFill(['workspace_id' => $workspace->id])->save();
+        return $workspace;
     }
 
     public function isAdmin(): bool

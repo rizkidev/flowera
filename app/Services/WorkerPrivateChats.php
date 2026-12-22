@@ -32,15 +32,17 @@ class WorkerPrivateChats
 
         // Founders: Pak Riza and Ade Heaven N are not Muse workers, so worker-only
         // pairing never created this chat.
+        $ownerId = $worker->owner_user_id;
+        if ($ownerId) $targetUserIds->push($ownerId);
         $targetUserIds = $targetUserIds->merge(
-            User::where('role', 'founder')
+            User::where('role', 'founder')->where('workspace_id', $worker->workspace_id)
                 ->where('status', 'aktif')
                 ->pluck('id')
         );
 
         // Coordinator and every other approved worker.
         $targetUserIds = $targetUserIds->merge(
-            MuseWorker::where('status', 'approved')
+            MuseWorker::where('status', 'approved')->where('workspace_id', $worker->workspace_id)
                 ->where('id', '!=', $worker->id)
                 ->pluck('flowera_user_id')
         );
@@ -76,7 +78,9 @@ class WorkerPrivateChats
                     ->first();
 
             if (! $conv) {
+                $workspaceId = User::where('id', $workerUserId)->value('workspace_id');
                 $conv = Conversation::create([
+                    'workspace_id' => $workspaceId,
                     'type' => 'private',
                     'private_pair_key' => $pairKey,
                     'created_by' => $workerUserId,
@@ -128,7 +132,7 @@ class WorkerPrivateChats
         }
 
         $participantIds = $conversation->participants()->pluck('users.id')->all();
-        MuseWorker::where('status', 'approved')
+        MuseWorker::where('status', 'approved')->where('workspace_id', $conversation->workspace_id)
             ->whereIn('flowera_user_id', $participantIds)
             ->get()
             ->each(function (MuseWorker $w) use ($conversation) {

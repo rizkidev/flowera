@@ -28,7 +28,7 @@ class ChatController extends Controller
         }
         $search = trim((string) $request->query('search', ''));
 
-        $conversationsQuery = $user->conversations()
+        $conversationsQuery = $user->conversations()->when(! $user->isGlobalAdmin(), fn ($q) => $q->where('conversations.workspace_id', $user->workspace_id))
             ->with(['participants', 'latestMessage.sender'])
             ->orderByDesc('last_message_at')
             ->orderByDesc('conversations.updated_at');
@@ -156,7 +156,7 @@ class ChatController extends Controller
             ->take(20)
             ->get();
 
-        $availableContacts = User::visible()->where('id', '!=', $user->id)
+        $availableContacts = User::visible()->sameWorkspaceAs($user)->where('id', '!=', $user->id)
             ->where('status', 'aktif')
             ->orderBy('name')
             ->take(200)
@@ -271,6 +271,9 @@ class ChatController extends Controller
         $currentUser = $request->user();
         $targetUser = User::findOrFail($data['user_id']);
 
+        if (! $currentUser->canAccessUser($targetUser)) {
+            abort(403, 'Pengguna berada di workspace lain.');
+        }
         if ($targetUser->id === $currentUser->id) {
             if ($request->expectsJson()) {
                 return response()->json(['ok' => false, 'message' => 'Tidak bisa chat private dengan diri sendiri.'], 422);
@@ -308,6 +311,7 @@ class ChatController extends Controller
         }
 
         $conversation = Conversation::create([
+            'workspace_id' => $currentUser->workspace_id,
             'type' => 'private',
             'private_pair_key' => $pairKey,
             'created_by' => $currentUser->id,
@@ -339,7 +343,7 @@ class ChatController extends Controller
         if (! \Illuminate\Support\Facades\Schema::hasTable('muse_workers')) {
             return;
         }
-        $workers = \App\Models\MuseWorker::where('status', 'approved')
+        $workers = \App\Models\MuseWorker::where('status', 'approved')->where('workspace_id', $conversation->workspace_id)
             ->whereIn('flowera_user_id', $userIds)
             ->get();
         foreach ($workers as $worker) {
@@ -662,7 +666,7 @@ class ChatController extends Controller
         if (! in_array($filter, ['all', 'unread', 'favorite', 'group', 'archived'], true)) {
             $filter = 'all';
         }
-        $conversations = $user->conversations()
+        $conversations = $user->conversations()->when(! $user->isGlobalAdmin(), fn ($q) => $q->where('conversations.workspace_id', $user->workspace_id))
             ->with(['participants', 'latestMessage.sender'])
             ->orderByDesc('last_message_at')
             ->orderByDesc('conversations.updated_at')

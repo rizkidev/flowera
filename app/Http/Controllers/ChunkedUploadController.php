@@ -582,7 +582,7 @@ class ChunkedUploadController extends Controller
             // Participation is enough to upload, matching attachment
             // download; task assignment is not required.
             abort_unless(
-                $conversation->participants()->where('users.id', $worker->flowera_user_id)->exists(),
+                (int) $conversation->workspace_id === (int) $worker->workspace_id && $conversation->participants()->where('users.id', $worker->flowera_user_id)->exists(),
                 403
             );
             WorkerPresence::touch($worker);

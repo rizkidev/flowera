@@ -157,6 +157,7 @@ class WorkerAdminController extends Controller
         ]);
 
         $newUser = User::create([
+            'workspace_id' => $user->workspace_id,
             'name' => $data['name'],
             'email' => $data['email'],
             'division' => $data['division'],
@@ -502,9 +503,10 @@ class WorkerAdminController extends Controller
         $rawToken = Str::random(48);
         $convIds = array_values(array_unique(array_map('intval', $data['conversation_ids'] ?? [])));
 
-        $worker = DB::transaction(function () use ($existing, $data, $rawToken, $convIds) {
+        $worker = DB::transaction(function () use ($existing, $data, $rawToken, $convIds, $user) {
             if (! $existing) {
                 $workerUser = User::create([
+                    'workspace_id' => $user->workspace_id,
                     'name' => $data['name'],
                     'email' => 'muse.' . Str::lower(Str::random(8)) . '@flowera.id',
                     'password' => Hash::make(Str::random(32)),
@@ -517,6 +519,8 @@ class WorkerAdminController extends Controller
                 $workerUser->getOrCreateSettings();
 
                 $worker = MuseWorker::create([
+                    'workspace_id' => $user->workspace_id,
+                    'owner_user_id' => $user->id,
                     'name' => $data['name'],
                     'role' => $data['role'],
                     'flowera_user_id' => $workerUser->id,
@@ -822,6 +826,7 @@ class WorkerAdminController extends Controller
 
             if (! $appUser) {
                 $appUser = User::create([
+                    'workspace_id' => $user->workspace_id,
                     'name' => MuseAppPairing::APP_USER_NAME,
                     'email' => MuseAppPairing::APP_USER_EMAIL,
                     'password' => Hash::make(Str::random(48)),
@@ -850,6 +855,8 @@ class WorkerAdminController extends Controller
             $rawToken = Str::random(48);
             $worker = MuseWorker::where('flowera_user_id', $appUser->id)->first();
             $workerData = [
+                'workspace_id' => $user->workspace_id,
+                'owner_user_id' => $user->id,
                 'name' => MuseAppPairing::APP_USER_NAME,
                 'role' => MuseAppPairing::APP_JOB_TITLE,
                 'account_label' => MuseAppPairing::APP_ACCOUNT_LABEL,
@@ -1164,6 +1171,7 @@ class WorkerAdminController extends Controller
 
         $conversation = DB::transaction(function () use ($data, $user) {
             $conv = Conversation::create([
+                'workspace_id' => $user->workspace_id,
                 'type' => 'group',
                 'name' => $data['name'],
                 'description' => $data['description'] ?? 'Grup koordinasi tim Flow Era.',
@@ -1239,6 +1247,7 @@ class WorkerAdminController extends Controller
 
         $conversation = DB::transaction(function () use ($a, $b, $pairKey, $user) {
             $conv = Conversation::create([
+                'workspace_id' => $user->workspace_id,
                 'type' => 'private',
                 'private_pair_key' => $pairKey,
                 'created_by' => $user->id,
@@ -2048,7 +2057,7 @@ class WorkerAdminController extends Controller
         }
 
         $participantIds = $conversation->participants()->pluck('users.id')->all();
-        MuseWorker::where('status', 'approved')
+        MuseWorker::where('status', 'approved')->where('workspace_id', $conversation->workspace_id)
             ->whereIn('flowera_user_id', $participantIds)
             ->get()
             ->each(function (MuseWorker $w) use ($conversation) {

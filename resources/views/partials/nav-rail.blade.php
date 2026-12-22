@@ -4,6 +4,7 @@
     $isAdminActive = request()->routeIs('admin.*');
     $isSettingsActive = request()->routeIs('settings.*');
     $isTrackerActive = request()->routeIs('token-tracker.*');
+    $isMyMuseActive = request()->routeIs('my-muse.*');
     $unreadTotal = $totalUnreadCount ?? 0;
 @endphp
 
@@ -30,6 +31,11 @@
     <a href="{{ route('groups.create') }}" aria-label="Buat Grup Baru" title="Buat Grup Baru"
        class="w-11 h-11 rounded-xl text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container flex items-center justify-center transition-colors">
       <span class="material-symbols-outlined text-[22px]">group_add</span>
+    </a>
+
+    <a href="{{ route('my-muse.index') }}" aria-label="Muse Saya" title="Muse Saya"
+       class="w-11 h-11 rounded-xl flex items-center justify-center transition-colors {{ $isMyMuseActive ? 'bg-light-secondary-container text-light-on-secondary-container' : 'text-light-on-surface-variant hover:bg-light-surface-container' }}">
+      <span class="material-symbols-outlined text-[22px]">smart_toy</span>
     </a>
 
     <a href="{{ route('token-tracker.index') }}" aria-label="Token Tracker" title="Token Tracker"
@@ -80,6 +86,10 @@
       <span class="text-label-sm">Admin</span>
     </a>
   @endif
+  <a href="{{ route('my-muse.index') }}" class="flex flex-col items-center gap-0.5 py-1 px-3 rounded-xl {{ $isMyMuseActive ? 'text-light-primary font-semibold' : 'text-light-on-surface-variant' }}">
+    <span class="material-symbols-outlined text-[22px]">smart_toy</span>
+    <span class="text-label-sm">Muse</span>
+  </a>
   <a href="{{ route('token-tracker.index') }}" class="flex flex-col items-center gap-0.5 py-1 px-3 rounded-xl {{ $isTrackerActive ? 'text-light-primary font-semibold' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant' }}">
     <span class="material-symbols-outlined text-[22px]">token</span>
     <span class="text-label-sm">Token</span>

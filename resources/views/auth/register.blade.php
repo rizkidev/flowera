@@ -11,7 +11,7 @@
         <span class="material-symbols-outlined text-[26px]" style="font-variation-settings: 'FILL' 1;">person_add</span>
       </div>
       <h1 class="font-headline text-headline-lg text-light-on-surface">Daftar Akun Baru</h1>
-      <p class="text-body-md text-light-on-surface-variant text-pretty">Ajukan akun FlowEra untuk divisi Anda. Verifikasi dilakukan melalui email kantor.</p>
+      <p class="text-body-md text-light-on-surface-variant text-pretty">Buat akun dan workspace pribadi Anda, lalu hubungkan akun Muse milik Anda sendiri.</p>
     </header>
 
     @if($errors->any())
@@ -56,10 +56,18 @@
       </label>
 
       <button type="submit" class="w-full mt-gutter-xs inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-md rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container transition-colors cursor-pointer">
-        <span class="font-body text-label-lg">Ajukan Pendaftaran Akun</span>
+        <span class="font-body text-label-lg">Daftar & Buat Workspace</span>
       </button>
-      <p class="text-body-sm text-light-on-surface-variant text-center">Akun baru akan diverifikasi oleh Admin Divisi sebelum aktif.</p>
+      <p class="text-body-sm text-light-on-surface-variant text-center">Workspace Anda terpisah dari user lain.</p>
     </form>
+
+    @if(config('services.google.client_id') && config('services.google.client_secret'))
+      <a href="{{ route('auth.google') }}" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-md rounded-full border border-light-outline-variant hover:bg-light-surface-container transition-colors">
+        <span class="font-body text-label-lg">Masuk dengan Google</span>
+      </a>
+    @else
+      <p class="text-body-sm text-light-on-surface-variant text-center">Login Google belum diatur admin.</p>
+    @endif
 
     <footer class="pt-gutter-md border-t border-light-outline-variant/50 text-center">
       <p class="text-body-sm text-light-on-surface-variant">

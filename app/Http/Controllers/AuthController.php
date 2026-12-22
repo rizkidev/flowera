@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\ActivityLog;
 use App\Models\LinkedDevice;
 use App\Models\User;
+use App\Models\Workspace;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -30,7 +31,7 @@ class AuthController extends Controller
 
         $user = User::where('email', $credentials['email'])->first();
 
-        if (! $user || ! Hash::check($credentials['password'], $user->password)) {
+        if (! $user || ! $user->password || ! Hash::check($credentials['password'], $user->password)) {
             return back()
                 ->withInput($request->only('email', 'remember'))
                 ->withErrors(['email' => 'Email atau kata sandi tidak sesuai.']);
@@ -81,26 +82,32 @@ class AuthController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'max:150', 'unique:users,email'],
-            'division' => ['required', 'string', 'max:80'],
+            'division' => ['nullable', 'string', 'max:80'],
             'password' => ['required', 'string', 'min:8'],
         ]);
 
         $user = User::create([
             'name' => $data['name'],
             'email' => $data['email'],
-            'division' => $data['division'],
-            'job_title' => 'Staff ' . $data['division'],
+            'division' => $data['division'] ?: 'Pribadi',
+            'job_title' => 'Owner',
             'password' => Hash::make($data['password']),
-            'role' => 'staff',
-            'status' => 'pending',
-            'is_online' => false,
+            'role' => 'owner',
+            'status' => 'aktif',
+            'is_online' => true,
+            'last_seen_at' => now(),
         ]);
-
+        $workspace = Workspace::create([
+            'name' => 'Workspace ' . $user->name,
+            'slug' => 'ws-' . $user->id . '-' . Str::lower(Str::random(6)),
+            'owner_user_id' => $user->id,
+        ]);
+        $user->forceFill(['workspace_id' => $workspace->id])->save();
         $user->getOrCreateSettings();
-
-        ActivityLog::record($user, 'mengajukan pendaftaran akun baru', 'Menunggu verifikasi');
-
-        return redirect()->route('login')->with('status', 'Pengajuan akun berhasil! Akun Anda menunggu verifikasi Admin Divisi sebelum dapat masuk.');
+        ActivityLog::record($user, 'mendaftar akun publik', 'Workspace sendiri');
+        Auth::login($user);
+        $request->session()->regenerate();
+        return redirect()->route('chat.index')->with('status', 'Akun dan workspace Anda siap. Hubungkan Muse Anda di menu Muse Saya.');
     }
 
     public function showForgotPassword(): View

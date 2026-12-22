@@ -19,13 +19,14 @@ class TokenTrackerController extends Controller
 
         // Latest-per-worker in SQL (no full-history load), grouped by
         // worker_id with a worker_name fallback for legacy rows.
-        $latestByWorker = TokenUsage::latestPerWorker();
+        $viewer = $request->user();
+        $latestByWorker = TokenUsage::latestPerWorker($viewer->isGlobalAdmin() ? null : $viewer->workspace_id);
         $workers = $latestByWorker->map(fn (TokenUsage $u) => [
             'value' => $u->worker_id ? (string) $u->worker_id : $u->worker_name,
             'label' => $u->worker_name,
         ])->values();
 
-        $historyQuery = TokenUsage::orderByDesc('reported_at')->orderByDesc('id');
+        $historyQuery = TokenUsage::when(! $viewer->isGlobalAdmin(), fn ($q) => $q->where('workspace_id', $viewer->workspace_id))->orderByDesc('reported_at')->orderByDesc('id');
         if ($workerFilter !== '') {
             $historyQuery->forWorker($workerFilter);
         }
@@ -57,6 +58,7 @@ class TokenTrackerController extends Controller
         }
 
         TokenUsage::create([
+            'workspace_id' => $request->user()->workspace_id,
             'worker_id' => $workerId,
             'worker_name' => $data['worker_name'],
             'account_label' => $data['account_label'],
@@ -104,6 +106,7 @@ class TokenTrackerController extends Controller
         WorkerPresence::touch($worker);
 
         $usage = TokenUsage::create([
+            'workspace_id' => $worker->workspace_id,
             'worker_id' => Schema::hasColumn('token_usages', 'worker_id') ? $worker->id : null,
             'worker_name' => $worker->name,
             'account_label' => $worker->account_label,

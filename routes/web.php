@@ -6,7 +6,9 @@ use App\Http\Controllers\BootstrapController;
 use App\Http\Controllers\ChatController;
 use App\Http\Controllers\ChunkedUploadController;
 use App\Http\Controllers\ContactController;
+use App\Http\Controllers\GoogleAuthController;
 use App\Http\Controllers\GroupController;
+use App\Http\Controllers\MyMuseController;
 use App\Http\Controllers\MuseAppPairingController;
 use App\Http\Controllers\MuseWorkerController;
 use App\Http\Controllers\PushSubscriptionController;
@@ -109,6 +111,9 @@ Route::middleware('guest')->group(function () {
 
     Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
     Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:5,1')->name('register.submit');
+
+    Route::get('/auth/google', [GoogleAuthController::class, 'redirect'])->name('auth.google');
+    Route::get('/auth/google/callback', [GoogleAuthController::class, 'callback'])->name('auth.google.callback');
 
     Route::get('/forgot-password', [AuthController::class, 'showForgotPassword'])->name('password.request');
     Route::post('/forgot-password', [AuthController::class, 'sendResetLink'])->middleware('throttle:5,1')->name('password.email');
@@ -307,6 +312,13 @@ Route::middleware(['auth', 'active'])->group(function () {
     // Web Push Subscriptions
     Route::post('/push/subscribe', [PushSubscriptionController::class, 'store'])->name('push.subscribe');
     Route::post('/push/unsubscribe', [PushSubscriptionController::class, 'destroy'])->name('push.unsubscribe');
+
+    // Self-service Muse milik user (workspace sendiri)
+    Route::get('/my-muse', [MyMuseController::class, 'index'])->name('my-muse.index');
+    Route::post('/my-muse', [MyMuseController::class, 'store'])->name('my-muse.store');
+    Route::post('/my-muse/{worker}/regenerate', [MyMuseController::class, 'regenerate'])->name('my-muse.regenerate');
+    Route::post('/my-muse/{worker}/disable', [MyMuseController::class, 'disable'])->name('my-muse.disable');
+    Route::post('/my-muse/{worker}/enable', [MyMuseController::class, 'enable'])->name('my-muse.enable');
 
     // Token Tracker
     Route::get('/token-tracker', [TokenTrackerController::class, 'index'])->name('token-tracker.index');

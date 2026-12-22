@@ -20,7 +20,7 @@ class AdminController extends Controller
         $search = trim((string) $request->query('search', ''));
         $filter = $request->query('filter', 'all');
 
-        $allUsers = User::visible()->get();
+        $allUsers = User::visible()->sameWorkspaceAs($request->user())->get();
         $adminRoles = ['founder', 'super_admin', 'co_admin', 'admin_divisi', 'admin'];
         $stats = [
             'total' => $allUsers->count(),
@@ -31,10 +31,10 @@ class AdminController extends Controller
             'admins' => $allUsers->whereIn('role', $adminRoles)->count(),
         ];
 
-        $usersQuery = User::visible()->orderByRaw("FIELD(status, 'pending', 'aktif', 'suspended')")->orderBy('name');
+        $usersQuery = User::visible()->sameWorkspaceAs($request->user())->orderByRaw("FIELD(status, 'pending', 'aktif', 'suspended')")->orderBy('name');
         // Fallback for non-MySQL drivers during automated testing
         if (config('database.default') !== 'mysql') {
-            $usersQuery = User::visible()->orderBy('status')->orderBy('name');
+            $usersQuery = User::visible()->sameWorkspaceAs($request->user())->orderBy('status')->orderBy('name');
         }
 
         if ($filter === 'admin') {
@@ -54,7 +54,7 @@ class AdminController extends Controller
         }
 
         $users = $usersQuery->get();
-        $activityLogs = ActivityLog::latest()->take(12)->get();
+        $activityLogs = ActivityLog::when(! $request->user()->isGlobalAdmin(), fn ($q) => $q->where('workspace_id', $request->user()->workspace_id))->latest()->take(12)->get();
         $roles = Schema::hasTable('roles')
             ? Role::orderBy('name')->get()
             : collect([
@@ -94,6 +94,7 @@ class AdminController extends Controller
         ]);
 
         $newUser = User::create([
+            'workspace_id' => $request->user()->workspace_id,
             'name' => $data['name'],
             'email' => $data['email'],
             'division' => $data['division'],
@@ -113,6 +114,7 @@ class AdminController extends Controller
 
     public function approveUser(Request $request, User $user): RedirectResponse
     {
+        abort_unless($request->user()->canAccessUser($user), 403);
         $user->update([
             'status' => 'aktif',
             'email_verified_at' => $user->email_verified_at ?? now(),
@@ -125,6 +127,7 @@ class AdminController extends Controller
 
     public function toggleSuspend(Request $request, User $user): RedirectResponse
     {
+        abort_unless($request->user()->canAccessUser($user), 403);
         if ($user->id === $request->user()->id) {
             return back()->withErrors(['admin' => 'Anda tidak dapat menangguhkan akun Anda sendiri.']);
         }
@@ -143,6 +146,7 @@ class AdminController extends Controller
 
     public function updateRole(Request $request, User $user): RedirectResponse
     {
+        abort_unless($request->user()->canAccessUser($user), 403);
         $data = $request->validate([
             'role' => ['required', 'exists:roles,slug'],
             'division' => ['required', 'string', 'max:80'],

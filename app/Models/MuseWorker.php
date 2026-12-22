@@ -10,6 +10,8 @@ use App\Services\WorkerPresence;
 class MuseWorker extends Model
 {
     protected $fillable = [
+        'workspace_id',
+        'owner_user_id',
         'name',
         'role',
         'flowera_user_id',
@@ -30,6 +32,8 @@ class MuseWorker extends Model
         ];
     }
 
+    public function workspace(): BelongsTo { return $this->belongsTo(Workspace::class); }
+    public function owner(): BelongsTo { return $this->belongsTo(User::class, 'owner_user_id'); }
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class, 'flowera_user_id');

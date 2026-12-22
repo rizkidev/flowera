@@ -15,6 +15,7 @@ class ContactController extends Controller
     public function show(Request $request, User $user): View
     {
         $currentUser = $request->user();
+        abort_unless($currentUser->canAccessUser($user), 403);
 
         $privateConversation = Conversation::where('type', 'private')
             ->whereHas('participants', fn ($q) => $q->where('users.id', $currentUser->id))
@@ -49,6 +50,7 @@ class ContactController extends Controller
     public function toggleBlock(Request $request, User $user): RedirectResponse
     {
         $currentUser = $request->user();
+        abort_unless($currentUser->canAccessUser($user), 403);
 
         if ($currentUser->id === $user->id) {
             return back();
@@ -75,6 +77,7 @@ class ContactController extends Controller
 
     public function report(Request $request, User $user): RedirectResponse
     {
+        abort_unless($request->user()->canAccessUser($user), 403);
         Report::create([
             'reporter_id' => $request->user()->id,
             'reported_user_id' => $user->id,

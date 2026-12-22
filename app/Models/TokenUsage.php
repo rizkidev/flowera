@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Schema;
 class TokenUsage extends Model
 {
     protected $fillable = [
+        'workspace_id',
         'worker_id',
         'worker_name',
         'account_label',
@@ -45,7 +46,7 @@ class TokenUsage extends Model
      * fall back to grouping by worker_name. Renaming a worker no
      * longer splits its card once worker_id is set.
      */
-    public static function latestPerWorker(): Collection
+    public static function latestPerWorker(?int $workspaceId = null): Collection
     {
         if (! Schema::hasTable('token_usages')) {
             return new Collection;
@@ -62,11 +63,11 @@ class TokenUsage extends Model
                 : "'n:' || worker_name";
         }
 
-        $latestIds = static::query()
+        $latestIds = static::query()->when($workspaceId, fn ($q) => $q->where('workspace_id', $workspaceId))
             ->selectRaw("MAX(id) AS id")
             ->groupByRaw($groupKey);
 
-        return static::query()
+        return static::query()->when($workspaceId, fn ($q) => $q->where('workspace_id', $workspaceId))
             ->whereIn('id', $latestIds)
             ->orderBy('worker_name')
             ->get();

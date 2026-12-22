@@ -60,6 +60,14 @@
       </button>
     </form>
 
+    @if(config('services.google.client_id') && config('services.google.client_secret'))
+      <a href="{{ route('auth.google') }}" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-md rounded-full border border-light-outline-variant hover:bg-light-surface-container transition-colors">
+        <span class="font-body text-label-lg">Masuk dengan Google</span>
+      </a>
+    @else
+      <p class="text-body-sm text-light-on-surface-variant text-center">Login Google belum diatur admin.</p>
+    @endif
+
     <footer class="pt-gutter-md border-t border-light-outline-variant/50 text-center">
       <p class="text-body-sm text-light-on-surface-variant">
         Belum punya akun kantor?

@@ -15,7 +15,7 @@ class GroupController extends Controller
 {
     public function create(Request $request): View
     {
-        $users = User::visible()->where('id', '!=', $request->user()->id)
+        $users = User::visible()->sameWorkspaceAs($request->user())->where('id', '!=', $request->user()->id)
             ->where('status', 'aktif')
             ->orderBy('name')
             ->take(200)
@@ -40,8 +40,13 @@ class GroupController extends Controller
         ]);
 
         $creator = $request->user();
+        $memberIds = array_values(array_unique(array_map('intval', $data['members'] ?? [])));
+        if ($memberIds && User::whereIn('id', $memberIds)->get()->contains(fn (User $u) => ! $creator->canAccessUser($u))) {
+            abort(403, 'Anggota berada di workspace lain.');
+        }
 
         $conversation = Conversation::create([
+            'workspace_id' => $creator->workspace_id,
             'type' => 'group',
             'name' => $data['name'],
             'description' => $data['description'] ?? 'Grup koordinasi tim Flow Era.',
@@ -97,7 +102,7 @@ class GroupController extends Controller
             ->values();
 
         $memberIds = $conversation->participants->pluck('id')->all();
-        $addableUsers = User::visible()->where('status', 'aktif')
+        $addableUsers = User::visible()->sameWorkspaceAs($user)->where('status', 'aktif')
             ->whereNotIn('id', $memberIds)
             ->orderBy('name')
             ->take(200)
@@ -147,6 +152,8 @@ class GroupController extends Controller
             'user_id' => ['required', 'integer', 'exists:users,id'],
         ]);
 
+        $target = User::findOrFail($data['user_id']);
+        abort_unless($request->user()->canAccessUser($target) && (int) $conversation->workspace_id === (int) $target->workspace_id, 403, 'Anggota berada di workspace lain.');
         if (! $conversation->participants()->where('users.id', $data['user_id'])->exists()) {
             $conversation->participants()->attach($data['user_id'], [
                 'role' => 'member',

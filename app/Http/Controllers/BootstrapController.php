@@ -21,7 +21,7 @@ class BootstrapController extends Controller
         $user = $request->user();
         $settings = $user->getOrCreateSettings();
 
-        $conversations = $user->conversations()
+        $conversations = $user->conversations()->when(! $user->isGlobalAdmin(), fn ($q) => $q->where('conversations.workspace_id', $user->workspace_id))
             ->with(['participants', 'latestMessage.sender'])
             ->orderByDesc('last_message_at')
             ->orderByDesc('conversations.updated_at')
@@ -108,7 +108,7 @@ class BootstrapController extends Controller
         }
 
         // Latest report per worker only (SQL), never the full history.
-        $tokenSummary = TokenUsage::latestPerWorker()->map(fn (TokenUsage $u) => [
+        $tokenSummary = TokenUsage::latestPerWorker($user->isGlobalAdmin() ? null : $user->workspace_id)->map(fn (TokenUsage $u) => [
             'worker_id' => $u->worker_id,
             'worker_name' => $u->worker_name,
             'account_label' => $u->account_label,
@@ -120,7 +120,7 @@ class BootstrapController extends Controller
             'reported_at' => $u->reported_at?->toIso8601String(),
         ])->values();
 
-        $contacts = User::visible()->where('id', '!=', $user->id)
+        $contacts = User::visible()->sameWorkspaceAs($user)->where('id', '!=', $user->id)
             ->where('status', 'aktif')
             ->orderBy('name')
             ->take(200)
@@ -143,7 +143,7 @@ class BootstrapController extends Controller
             ->all();
 
         $museWorkers = ($user->isAdmin() && Schema::hasTable('muse_workers'))
-            ? MuseWorker::with('conversations:id,name')->orderBy('name')->get()
+            ? MuseWorker::with('conversations:id,name')->when(! $user->isGlobalAdmin(), fn ($q) => $q->where('workspace_id', $user->workspace_id))->orderBy('name')->get()
             : collect();
 
         return response()->json([

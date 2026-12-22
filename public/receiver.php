@@ -200,6 +200,7 @@ if ($method === 'POST') {
             'conversation_id' => $decoded['conversation']['id'] ?? null,
             'message_id' => $messageId,
             'sender_id' => $decoded['message']['sender_id'] ?? null,
+            'workspace_id' => $decoded['conversation']['workspace_id'] ?? null,
         ];
         $events = read_events();
         $events[] = $event;
@@ -227,6 +228,7 @@ if ($method === 'GET') {
                     'conversation_id' => $item['conversation_id'] ?? null,
                     'message_id' => $item['message_id'] ?? null,
                     'sender_id' => $item['sender_id'] ?? null,
+                    'workspace_id' => $item['workspace_id'] ?? null,
                 ];
             }
         }

@@ -83,7 +83,7 @@ class MuseWorkerController extends Controller
      */
     private function renderWorkers(Request $request, array $extra = []): \Illuminate\Http\Response
     {
-        $workers = MuseWorker::with(['user', 'conversations'])
+        $workers = MuseWorker::with(['user', 'conversations'])->when(! $request->user()->isGlobalAdmin(), fn ($q) => $q->where('workspace_id', $request->user()->workspace_id))
             ->orderByRaw("FIELD(status, 'pending', 'approved', 'disabled', 'rejected')")
             ->orderBy('name')
             ->get();
@@ -92,7 +92,7 @@ class MuseWorkerController extends Controller
             'currentUser' => $request->user(),
             'settings' => $request->user()->getOrCreateSettings(),
             'workers' => $workers,
-            'conversations' => Conversation::orderByDesc('last_message_at')->get(),
+            'conversations' => Conversation::when(! $request->user()->isGlobalAdmin(), fn ($q) => $q->where('workspace_id', $request->user()->workspace_id))->orderByDesc('last_message_at')->get(),
             'peerPairs' => $this->getPeerPairs($workers),
             'status' => null,
             'newWorkerToken' => null,
@@ -115,7 +115,7 @@ class MuseWorkerController extends Controller
             'confirm_rotate' => ['nullable', 'boolean'],
         ]);
 
-        $existingWorker = MuseWorker::whereRaw('LOWER(name) = ?', [mb_strtolower(trim($data['name']))])->first();
+        $existingWorker = MuseWorker::where('workspace_id', $request->user()->workspace_id)->whereRaw('LOWER(name) = ?', [mb_strtolower(trim($data['name']))])->first();
         if ($existingWorker && $existingWorker->report_token_hash && ! $request->boolean('confirm_rotate')) {
             return back()->withInput()->withErrors([
                 'name' => "Pekerja {$existingWorker->name} sudah ada dan punya API key aktif. "
@@ -126,10 +126,14 @@ class MuseWorkerController extends Controller
 
         $rawToken = Str::random(48);
         $convIds = array_values(array_unique(array_map('intval', $data['conversation_ids'])));
+        if (! $request->user()->isGlobalAdmin() && Conversation::whereIn('id', $convIds)->where('workspace_id', '!=', $request->user()->workspace_id)->exists()) {
+            abort(403, 'Percakapan berada di workspace lain.');
+        }
 
         $worker = $existingWorker;
         if (! $worker) {
             $newUser = User::create([
+                'workspace_id' => $request->user()->workspace_id,
                 'name' => $data['name'],
                 'email' => 'muse.' . Str::lower(Str::random(8)) . '@flowera.id',
                 'password' => Hash::make(Str::random(32)),
@@ -142,6 +146,8 @@ class MuseWorkerController extends Controller
             $newUser->getOrCreateSettings();
 
             $worker = MuseWorker::create([
+                'workspace_id' => $request->user()->workspace_id,
+                'owner_user_id' => $request->user()->id,
                 'name' => $data['name'],
                 'role' => $data['role'],
                 'flowera_user_id' => $newUser->id,
@@ -199,6 +205,7 @@ class MuseWorkerController extends Controller
 
     public function approve(Request $request, MuseWorker $worker): \Illuminate\Http\Response
     {
+        abort_unless($request->user()->isGlobalAdmin() || (int) $worker->workspace_id === (int) $request->user()->workspace_id, 403);
         $rawToken = Str::random(40);
 
         $worker->update([
@@ -218,6 +225,7 @@ class MuseWorkerController extends Controller
 
     public function reject(Request $request, MuseWorker $worker): RedirectResponse
     {
+        abort_unless($request->user()->isGlobalAdmin() || (int) $worker->workspace_id === (int) $request->user()->workspace_id, 403);
         $worker->update([
             'status' => 'rejected',
             'report_token_hash' => null,
@@ -230,6 +238,7 @@ class MuseWorkerController extends Controller
 
     public function disable(Request $request, MuseWorker $worker): RedirectResponse
     {
+        abort_unless($request->user()->isGlobalAdmin() || (int) $worker->workspace_id === (int) $request->user()->workspace_id, 403);
         $worker->update(['status' => 'disabled']);
         ActivityLog::record($request->user(), "menonaktifkan pekerja Muse {$worker->name}");
 
@@ -238,6 +247,7 @@ class MuseWorkerController extends Controller
 
     public function enable(Request $request, MuseWorker $worker): RedirectResponse|\Illuminate\Http\Response
     {
+        abort_unless($request->user()->isGlobalAdmin() || (int) $worker->workspace_id === (int) $request->user()->workspace_id, 403);
         $updates = ['status' => 'approved'];
         $rawToken = null;
 
@@ -263,6 +273,7 @@ class MuseWorkerController extends Controller
 
     public function regenerateToken(Request $request, MuseWorker $worker): \Illuminate\Http\Response
     {
+        abort_unless($request->user()->isGlobalAdmin() || (int) $worker->workspace_id === (int) $request->user()->workspace_id, 403);
         $rawToken = Str::random(48);
         $worker->update(['report_token_hash' => hash('sha256', $rawToken), 'status' => 'approved']);
         $this->ensurePeerConversations($worker);
@@ -331,7 +342,7 @@ class MuseWorkerController extends Controller
 
         $limit = min(100, max(1, (int) $request->query('limit', 100)));
         $offset = max(0, (int) $request->query('offset', 0));
-        $conversations = $worker->conversations()
+        $conversations = $worker->conversations()->where('conversations.workspace_id', $worker->workspace_id)
             ->whereHas('participants', fn ($q) => $q->where('users.id', $worker->flowera_user_id))
             ->with(['participants', 'latestMessage.sender'])
             ->orderByDesc('last_message_at')
@@ -390,9 +401,10 @@ class MuseWorkerController extends Controller
             return response()->json(['error' => 'Cannot create conversation with yourself.'], 422);
         }
 
-        // Only allow contacting admins/founders or other approved Muse workers
-        $isAllowedTarget = $targetUser->isAdmin()
-            || MuseWorker::where('status', 'approved')->where('flowera_user_id', $targetUser->id)->exists();
+        // Only same-workspace owner/admins or approved Muse workers.
+        $isAllowedTarget = (int) $targetUser->workspace_id === (int) $worker->workspace_id
+            && ((int) $targetUser->id === (int) $worker->owner_user_id || $targetUser->isAdmin()
+            || MuseWorker::where('status', 'approved')->where('workspace_id', $worker->workspace_id)->where('flowera_user_id', $targetUser->id)->exists());
 
         if (! $isAllowedTarget || $targetUser->status !== 'aktif') {
             return response()->json(['error' => 'Forbidden: target user is not allowed.'], 403);
@@ -400,7 +412,7 @@ class MuseWorkerController extends Controller
 
 
         $findExisting = function () use ($worker, $targetUser): ?Conversation {
-            return Conversation::where('type', 'private')
+            return Conversation::where('type', 'private')->where('workspace_id', $worker->workspace_id)
                 ->whereHas('participants', fn ($q) => $q->where('users.id', $worker->flowera_user_id))
                 ->whereHas('participants', fn ($q) => $q->where('users.id', $targetUser->id))
                 ->first();
@@ -433,6 +445,7 @@ class MuseWorkerController extends Controller
         try {
             $conversation = DB::transaction(function () use ($worker, $targetUser) {
                 $conv = Conversation::create([
+                    'workspace_id' => $worker->workspace_id,
                     'type' => 'private',
                     'private_pair_key' => Conversation::privatePairKey((int) $worker->flowera_user_id, $targetUser->id),
                     'created_by' => $worker->flowera_user_id,
@@ -760,7 +773,7 @@ class MuseWorkerController extends Controller
             'typing' => ['required', 'boolean'],
         ]);
 
-        $conversation = Conversation::find($data['conversation_id']);
+        $conversation = Conversation::where('workspace_id', $worker->workspace_id)->find($data['conversation_id']);
         if (! $conversation || ! $this->workerParticipant($worker, $conversation)) {
             return response()->json(['ok' => false, 'message' => 'Pekerja bukan peserta percakapan ini.'], 403);
         }
@@ -880,6 +893,9 @@ class MuseWorkerController extends Controller
      */
     private function workerParticipant(MuseWorker $worker, Conversation $conversation): ?\App\Models\ConversationParticipant
     {
+        if ((int) $conversation->workspace_id !== (int) $worker->workspace_id) {
+            return null;
+        }
         if (! $worker->conversations()->where('conversations.id', $conversation->id)->exists()) {
             return null;
         }
