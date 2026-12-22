@@ -52,9 +52,19 @@ class WorkerPrivateChats
             ->each(fn (int $targetId) => self::ensurePair((int) $worker->flowera_user_id, $targetId));
     }
 
-    private static function ensurePair(int $workerUserId, int $targetUserId): void
+    /**
+     * Create (or reuse) the private chat between two users and
+     * register it as a task for every approved worker in it.
+     * Used by the Muse app pairing approval for its fixed peer list.
+     */
+    public static function ensurePairBetween(int $userId, int $targetUserId): Conversation
     {
-        DB::transaction(function () use ($workerUserId, $targetUserId) {
+        return self::ensurePair($userId, $targetUserId);
+    }
+
+    private static function ensurePair(int $workerUserId, int $targetUserId): Conversation
+    {
+        return DB::transaction(function () use ($workerUserId, $targetUserId) {
             $pairKey = Conversation::privatePairKey($workerUserId, $targetUserId);
 
             $conv = Conversation::where('type', 'private')
@@ -104,6 +114,8 @@ class WorkerPrivateChats
             }
 
             self::registerParticipantWorkers($conv);
+
+            return $conv;
         });
     }
 

@@ -14,6 +14,7 @@ use App\Models\ActivityLog;
 use App\Models\Conversation;
 use App\Models\Division;
 use App\Models\Message;
+use App\Models\MuseAppPairing;
 use App\Models\MuseWorker;
 use App\Models\Role;
 use App\Models\TokenUsage;
@@ -21,6 +22,7 @@ use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
@@ -746,6 +748,359 @@ class WorkerAdminController extends Controller
         $this->log($user, "melepas tugas pekerja Muse {$worker->name} dari percakapan #{$conversation->id} lewat API admin");
 
         return $this->json(['ok' => true, 'worker' => $this->workerPayload($worker->fresh())]);
+    }
+
+    // ------------------------------------------------------------------
+    // Muse app pairing (Pak Riza's local OpenAI app)
+    // ------------------------------------------------------------------
+
+    /**
+     * Approve a pending pairing code shown by the local app.
+     *
+     * Creates/reuses the dedicated non-admin worker
+     * "OpenAI App Pak Riza" (openai-app@rizkipanel.com), rotates its
+     * token (any previously paired app stops working at once), and
+     * parks the raw token Crypt-encrypted on the pairing row for the
+     * app to claim once with its device secret. The token and code
+     * are never returned here and never written to the activity log.
+     * Anto/Alan/Billy identities and tokens are untouched; they only
+     * gain the private task chats with the app worker, exactly like
+     * a newly recruited worker (WorkerPrivateChats pattern).
+     */
+    public function approveMuseAppPairing(Request $request): JsonResponse
+    {
+        [, $user, $error] = $this->guard($request);
+        if ($error) {
+            return $error;
+        }
+
+        $data = $request->validate([
+            'code' => ['required', 'string', 'max:32'],
+        ]);
+        $code = MuseAppPairing::normalizeCode($data['code']);
+        if ($code === null) {
+            return $this->fail('Format kode pairing tidak valid (RP-XXXXXX).', 422);
+        }
+
+        $pairing = MuseAppPairing::where('code_hash', MuseAppPairing::hashValue($code))->first();
+        if (! $pairing) {
+            return $this->json([
+                'ok' => false,
+                'status' => 'invalid',
+                'message' => 'Kode pairing tidak ditemukan.',
+            ], 404);
+        }
+
+        $result = DB::transaction(function () use ($pairing, $user) {
+            $pairing = MuseAppPairing::whereKey($pairing->id)->lockForUpdate()->first();
+
+            if ($pairing->status === MuseAppPairing::STATUS_PENDING && $pairing->isExpired()) {
+                $pairing->update(['status' => MuseAppPairing::STATUS_EXPIRED]);
+
+                return ['error' => [410, MuseAppPairing::STATUS_EXPIRED,
+                    'Kode pairing sudah kedaluwarsa, minta aplikasi membuat kode baru.']];
+            }
+            if ($pairing->status !== MuseAppPairing::STATUS_PENDING) {
+                return ['error' => [409, $pairing->status,
+                    "Pairing ini sudah berstatus {$pairing->status}, tidak dapat disetujui lagi."]];
+            }
+
+            $appUser = User::where('email', MuseAppPairing::APP_USER_EMAIL)->first();
+            if ($appUser && $appUser->isAdmin()) {
+                // Never silently demote an admin account that happens
+                // to hold the app email; a human must fix the role.
+                return ['error' => [409, 'admin_conflict',
+                    'Email aplikasi lokal saat ini dipakai akun admin. Turunkan role-nya secara manual dulu, pairing tidak diubah.']];
+            }
+            $nameConflict = MuseWorker::whereRaw('LOWER(name) = ?', [mb_strtolower(MuseAppPairing::APP_USER_NAME)])
+                ->when($appUser, fn (Builder $q) => $q->where('flowera_user_id', '!=', $appUser->id))
+                ->exists();
+            if ($nameConflict) {
+                return ['error' => [409, 'name_conflict',
+                    'Sudah ada pekerja Muse lain bernama ' . MuseAppPairing::APP_USER_NAME . ' dengan user berbeda; selesaikan manual dulu.']];
+            }
+
+            if (! $appUser) {
+                $appUser = User::create([
+                    'name' => MuseAppPairing::APP_USER_NAME,
+                    'email' => MuseAppPairing::APP_USER_EMAIL,
+                    'password' => Hash::make(Str::random(48)),
+                    'division' => MuseAppPairing::APP_DIVISION,
+                    'job_title' => MuseAppPairing::APP_JOB_TITLE,
+                    'role' => 'staff',
+                    'status' => 'aktif',
+                ]);
+            } else {
+                // Non-admin account reused as the app identity:
+                // normalize it to an ordinary active staff member.
+                $appUser->update([
+                    'name' => MuseAppPairing::APP_USER_NAME,
+                    'division' => MuseAppPairing::APP_DIVISION,
+                    'job_title' => MuseAppPairing::APP_JOB_TITLE,
+                    'role' => 'staff',
+                    'status' => 'aktif',
+                ]);
+            }
+            if (! $appUser->email_verified_at) {
+                $appUser->forceFill(['email_verified_at' => now()])->save();
+            }
+            $appUser->getOrCreateSettings();
+
+            // Rotate on every approval: one active app token at a time.
+            $rawToken = Str::random(48);
+            $worker = MuseWorker::where('flowera_user_id', $appUser->id)->first();
+            $workerData = [
+                'name' => MuseAppPairing::APP_USER_NAME,
+                'role' => MuseAppPairing::APP_JOB_TITLE,
+                'account_label' => MuseAppPairing::APP_ACCOUNT_LABEL,
+                'report_token_hash' => hash('sha256', $rawToken),
+                'status' => 'approved',
+                'last_seen_at' => now(),
+            ];
+            if ($worker) {
+                $worker->update($workerData);
+            } else {
+                $worker = MuseWorker::create($workerData + ['flowera_user_id' => $appUser->id]);
+            }
+
+            $assignments = $this->assignMuseAppConversations($worker);
+
+            // Rotation just invalidated any earlier approved-but-
+            // unclaimed pairing for this worker; revoke those so
+            // their poll can never hand out a dead token.
+            MuseAppPairing::where('worker_id', $worker->id)
+                ->whereKeyNot($pairing->id)
+                ->where('status', MuseAppPairing::STATUS_APPROVED)
+                ->update([
+                    'status' => MuseAppPairing::STATUS_REVOKED,
+                    'encrypted_token' => null,
+                    'updated_at' => now(),
+                ]);
+
+            $pairing->update([
+                'status' => MuseAppPairing::STATUS_APPROVED,
+                'worker_id' => $worker->id,
+                'encrypted_token' => Crypt::encryptString($rawToken),
+                'approved_by' => $user->id,
+                'approved_at' => now(),
+                // Fresh claim window so the app can poll the token
+                // out even when approval came late in the first one.
+                'expires_at' => now()->addMinutes(MuseAppPairing::TTL_MINUTES),
+            ]);
+
+            return [
+                'pairing' => $pairing->fresh(),
+                'worker' => $worker->fresh(),
+                'assignments' => $assignments,
+            ];
+        });
+
+        if (isset($result['error'])) {
+            [$statusCode, $status, $message] = $result['error'];
+            $this->log($user, 'gagal menyetujui pairing aplikasi OpenAI lokal lewat API admin',
+                "Pairing #{$pairing->id}, status: {$status}");
+
+            return $this->json(['ok' => false, 'status' => $status, 'message' => $message], $statusCode);
+        }
+
+        $assignments = $result['assignments'];
+        $this->log($user, 'menyetujui pairing aplikasi OpenAI lokal lewat API admin',
+            "Pairing #{$result['pairing']->id}, worker #{$result['worker']->id}, "
+            . 'chat pribadi: ' . (implode(',', $assignments['private_conversation_ids']) ?: '-')
+            . ', grup: ' . ($assignments['group_conversation_id'] ?? '-')
+            . ($assignments['missing'] ? ', tidak ditemukan: ' . implode('; ', $assignments['missing']) : ''));
+
+        return $this->json([
+            'ok' => true,
+            'status' => MuseAppPairing::STATUS_APPROVED,
+            'pairing_id' => $result['pairing']->id,
+            'device_name' => $result['pairing']->device_name,
+            'expires_at' => $result['pairing']->expires_at?->toIso8601String(),
+            'worker' => $this->workerPayload($result['worker']),
+            'private_conversation_ids' => $assignments['private_conversation_ids'],
+            'group_conversation_id' => $assignments['group_conversation_id'],
+            'missing_targets' => $assignments['missing'],
+        ]);
+    }
+
+    /**
+     * Revoke a pairing and/or the dedicated app worker.
+     *
+     * - {code}: revoke that pairing while pending/approved and wipe
+     *   its unclaimed token ciphertext. Expired/revoked is idempotent;
+     *   claimed returns 409 (the token is already out).
+     * - {revoke_worker: true, confirm: true}: disable the app worker
+     *   and null its token hash (stronger than rotating to an unknown
+     *   value: no token can authenticate), and revoke every pending/
+     *   approved pairing bound to it. A later approval re-enables the
+     *   worker with a fresh token.
+     * Both may be combined; an unknown code aborts everything (404)
+     * so a typo cannot revoke the worker by accident.
+     */
+    public function revokeMuseAppPairing(Request $request): JsonResponse
+    {
+        [, $user, $error] = $this->guard($request);
+        if ($error) {
+            return $error;
+        }
+
+        $data = $request->validate([
+            'code' => ['nullable', 'string', 'max:32'],
+            'revoke_worker' => ['nullable', 'boolean'],
+            'confirm' => ['nullable', 'boolean'],
+        ]);
+        $revokeWorker = (bool) ($data['revoke_worker'] ?? false);
+        if (empty($data['code']) && ! $revokeWorker) {
+            return $this->fail('Kirim code pairing, atau revoke_worker=true untuk mencabut worker aplikasi.', 422);
+        }
+        if ($revokeWorker && ! ($data['confirm'] ?? false)) {
+            return $this->fail('Mencabut worker aplikasi memutus token aktifnya; kirim confirm=true bila memang disengaja.', 422);
+        }
+
+        $pairing = null;
+        if (! empty($data['code'])) {
+            $code = MuseAppPairing::normalizeCode($data['code']);
+            if ($code === null) {
+                return $this->fail('Format kode pairing tidak valid (RP-XXXXXX).', 422);
+            }
+            $pairing = MuseAppPairing::where('code_hash', MuseAppPairing::hashValue($code))->first();
+            if (! $pairing) {
+                return $this->json([
+                    'ok' => false,
+                    'status' => 'invalid',
+                    'message' => 'Kode pairing tidak ditemukan, tidak ada yang dicabut.',
+                ], 404);
+            }
+        }
+
+        $result = DB::transaction(function () use ($pairing, $revokeWorker) {
+            $pairingStatus = null;
+            if ($pairing) {
+                $pairing = MuseAppPairing::whereKey($pairing->id)->lockForUpdate()->first();
+                if (in_array($pairing->status, [MuseAppPairing::STATUS_PENDING, MuseAppPairing::STATUS_APPROVED], true)) {
+                    $pairing->update([
+                        'status' => MuseAppPairing::STATUS_REVOKED,
+                        'encrypted_token' => null,
+                    ]);
+                } elseif ($pairing->status === MuseAppPairing::STATUS_CLAIMED && ! $revokeWorker) {
+                    return ['error' => [409, MuseAppPairing::STATUS_CLAIMED,
+                        'Token pairing ini sudah diambil aplikasi; gunakan revoke_worker=true dengan confirm=true untuk memutus tokennya.']];
+                }
+                $pairingStatus = $pairing->status;
+            }
+
+            $workerRevoked = false;
+            $pairingsRevoked = 0;
+            if ($revokeWorker) {
+                $appUser = User::where('email', MuseAppPairing::APP_USER_EMAIL)->first();
+                $worker = $appUser
+                    ? MuseWorker::where('flowera_user_id', $appUser->id)->first()
+                    : null;
+                if ($worker) {
+                    $worker->update(['status' => 'disabled', 'report_token_hash' => null]);
+                    $workerRevoked = true;
+                    $pairingsRevoked = MuseAppPairing::where('worker_id', $worker->id)
+                        ->whereIn('status', [MuseAppPairing::STATUS_PENDING, MuseAppPairing::STATUS_APPROVED])
+                        ->update([
+                            'status' => MuseAppPairing::STATUS_REVOKED,
+                            'encrypted_token' => null,
+                            'updated_at' => now(),
+                        ]);
+                }
+            }
+
+            return [
+                'pairing_id' => $pairing?->id,
+                'pairing_status' => $pairingStatus,
+                'worker_revoked' => $workerRevoked,
+                'pairings_revoked' => $pairingsRevoked,
+            ];
+        });
+
+        if (isset($result['error'])) {
+            [$statusCode, $status, $message] = $result['error'];
+
+            return $this->json(['ok' => false, 'status' => $status, 'message' => $message], $statusCode);
+        }
+
+        $this->log($user, 'mencabut pairing/worker aplikasi OpenAI lokal lewat API admin',
+            'Pairing: ' . ($result['pairing_id'] ? "#{$result['pairing_id']} ({$result['pairing_status']})" : '-')
+            . ', worker dicabut: ' . ($result['worker_revoked'] ? 'ya' : 'tidak')
+            . ", pairing terkait dicabut: {$result['pairings_revoked']}");
+
+        return $this->json([
+            'ok' => true,
+            'status' => MuseAppPairing::STATUS_REVOKED,
+            'pairing_id' => $result['pairing_id'],
+            'pairing_status' => $result['pairing_status'],
+            'worker_revoked' => $result['worker_revoked'],
+            'pairings_revoked' => $result['pairings_revoked'],
+        ]);
+    }
+
+    /**
+     * Assign the app worker its fixed conversations: private chats
+     * with Anto (8), Alan (15), Billy (18) — created when missing,
+     * WorkerPrivateChats pattern — and group 26 as member. Missing
+     * targets are reported, never invented.
+     *
+     * @return array{private_conversation_ids: array<int, int>, group_conversation_id: ?int, missing: array<int, string>}
+     */
+    private function assignMuseAppConversations(MuseWorker $worker): array
+    {
+        $privateIds = [];
+        $missing = [];
+
+        foreach (MuseAppPairing::PEER_USERS as $peerId => $peerName) {
+            $peer = User::find($peerId) ?? User::where('name', $peerName)->first();
+            if (! $peer || (int) $peer->id === (int) $worker->flowera_user_id
+                || $peer->email === self::DELETED_USER_EMAIL) {
+                $missing[] = "{$peerName} (#{$peerId})";
+                continue;
+            }
+            $conversation = WorkerPrivateChats::ensurePairBetween(
+                (int) $worker->flowera_user_id,
+                (int) $peer->id
+            );
+            $this->enableWorkerAssignment($worker, $conversation->id);
+            $privateIds[(int) $peer->id] = $conversation->id;
+        }
+
+        $group = Conversation::find(MuseAppPairing::GROUP_CONVERSATION_ID);
+        if (! $group || ! $group->isGroup()) {
+            $group = Conversation::where('type', 'group')
+                ->where('name', MuseAppPairing::GROUP_NAME)
+                ->first();
+        }
+        $groupId = null;
+        if ($group) {
+            if (! $group->participants()->where('users.id', $worker->flowera_user_id)->exists()) {
+                $group->participants()->attach($worker->flowera_user_id, [
+                    'role' => 'member',
+                    'joined_at' => now(),
+                ]);
+            }
+            $this->enableWorkerAssignment($worker, $group->id);
+            $groupId = $group->id;
+        } else {
+            $missing[] = 'grup ' . MuseAppPairing::GROUP_NAME
+                . ' (#' . MuseAppPairing::GROUP_CONVERSATION_ID . ')';
+        }
+
+        return [
+            'private_conversation_ids' => $privateIds,
+            'group_conversation_id' => $groupId,
+            'missing' => $missing,
+        ];
+    }
+
+    private function enableWorkerAssignment(MuseWorker $worker, int $conversationId): void
+    {
+        if ($worker->allConversations()->where('conversations.id', $conversationId)->exists()) {
+            $worker->allConversations()->updateExistingPivot($conversationId, ['is_disabled' => false]);
+        } else {
+            $worker->allConversations()->attach($conversationId, ['is_disabled' => false]);
+        }
     }
 
     // ------------------------------------------------------------------

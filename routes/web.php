@@ -7,6 +7,7 @@ use App\Http\Controllers\ChatController;
 use App\Http\Controllers\ChunkedUploadController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\GroupController;
+use App\Http\Controllers\MuseAppPairingController;
 use App\Http\Controllers\MuseWorkerController;
 use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Controllers\PwaController;
@@ -128,6 +129,20 @@ Route::post('/api/workers/pair', [MuseWorkerController::class, 'pair'])
     ->withoutMiddleware([PreventRequestForgery::class])
     ->name('api.workers.pair');
 
+// Local OpenAI app pairing: the app has no credential yet, so start
+// and poll are public but rate-limited; only hashes of the code and
+// device secret are stored, and the worker token is handed out once
+// after a co-admin approves the code via the admin API below.
+Route::post('/api/muse-app/pairings/start', [MuseAppPairingController::class, 'start'])
+    ->middleware('throttle:10,1')
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->name('api.muse-app.pairings.start');
+
+Route::post('/api/muse-app/pairings/poll', [MuseAppPairingController::class, 'poll'])
+    ->middleware('throttle:120,1')
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->name('api.muse-app.pairings.poll');
+
 Route::get('/api/worker/conversations', [MuseWorkerController::class, 'conversations'])
     ->name('api.worker.conversations.index');
 
@@ -230,6 +245,9 @@ Route::middleware('throttle:60,1')
         Route::post('/workers/{worker}/regenerate-token', [WorkerAdminController::class, 'regenerateWorkerToken'])->name('workers.regenerate-token');
         Route::post('/workers/{worker}/conversations', [WorkerAdminController::class, 'assignWorkerConversation'])->name('workers.conversations.assign');
         Route::delete('/workers/{worker}/conversations/{conversation}', [WorkerAdminController::class, 'unassignWorkerConversation'])->name('workers.conversations.unassign');
+
+        Route::post('/muse-app-pairings/approve', [WorkerAdminController::class, 'approveMuseAppPairing'])->name('muse-app-pairings.approve');
+        Route::post('/muse-app-pairings/revoke', [WorkerAdminController::class, 'revokeMuseAppPairing'])->name('muse-app-pairings.revoke');
 
         Route::get('/conversations', [WorkerAdminController::class, 'conversations'])->name('conversations.index');
         Route::post('/conversations/group', [WorkerAdminController::class, 'storeGroup'])->name('conversations.group');
