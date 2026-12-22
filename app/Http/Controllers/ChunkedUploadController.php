@@ -8,6 +8,7 @@ use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\MuseWorker;
 use App\Models\User;
+use App\Services\AttachmentMime;
 use App\Services\MessageAlbum;
 use App\Services\MessageMentions;
 use App\Services\MuseWebhook;
@@ -21,10 +22,12 @@ use Illuminate\Support\Str;
 
 class ChunkedUploadController extends Controller
 {
-    // 1 MiB chunks stay safely under the common shared-hosting
-    // upload_max_filesize (2 MiB) once multipart overhead is added;
-    // a 2 MiB chunk can be rejected by PHP before Laravel sees it.
-    public const CHUNK_SIZE = 1048576; // 1 MiB
+    // 512 KiB chunks stay safely under even a 1-2 MiB shared-hosting
+    // post_max_size/upload_max_filesize once multipart overhead is
+    // added. A single 31.9 MB direct request was rejected with 413
+    // by the hosting PHP limit before Laravel could handle it, so
+    // anything larger than one chunk must use this endpoint.
+    public const CHUNK_SIZE = 1048576; // 1 MiB (live-verified 2026-12-19)
 
     // Pak Riza's limit: 100 GiB per file. The physical hosting disk
     // quota is checked separately at init/complete and reported
@@ -315,8 +318,11 @@ class ChunkedUploadController extends Controller
                 return ['size_mismatch' => $actualSize];
             }
 
-            // MIME is always detected by the server, never from the client.
-            $mimeType = mime_content_type($finalPath) ?: 'application/octet-stream';
+            // MIME is always detected by the server, never from the
+            // client. AttachmentMime sniffs magic bytes first: the
+            // hosting detector may call WebP octet-stream, which
+            // would render as a download-only document in chat.
+            $mimeType = AttachmentMime::detect($finalPath, $locked->original_name);
 
             $formatted = $this->createAttachmentMessage(
                 $conversation,
@@ -386,11 +392,14 @@ class ChunkedUploadController extends Controller
         }
 
         $request->validate([
-            'file' => ['nullable', 'file', 'max:' . (int) (self::MAX_TOTAL_SIZE / 1024)],
+            // Direct upload is only for tiny files: one big request
+            // dies with 413 at the hosting post_max_size before
+            // Laravel runs. Larger files must use chunked upload.
+            'file' => ['nullable', 'file', 'max:' . (int) (self::CHUNK_SIZE / 1024)],
             // Multi-media: up to 100 files in one request (files[]),
             // each becomes its own message, caption/reply on first.
             'files' => ['nullable', 'array', 'max:100'],
-            'files.*' => ['file', 'max:' . (int) (self::MAX_TOTAL_SIZE / 1024)],
+            'files.*' => ['file', 'max:' . (int) (self::CHUNK_SIZE / 1024)],
             'caption' => ['nullable', 'string', 'max:5000'],
             'mentioned_user_ids' => ['nullable', 'array', 'max:100'],
             'mentioned_user_ids.*' => ['integer'],
@@ -408,7 +417,7 @@ class ChunkedUploadController extends Controller
             ->values();
         if ($files->isEmpty()) {
             return response()->json([
-                'error' => 'file atau files[] wajib dikirim. Untuk file di atas 8 MB gunakan endpoint chunked worker (/api/worker/conversations/{id}/attachments/chunked/init) supaya tidak kena limit PHP hosting; batas maks 100 GB per file, tergantung kuota disk hosting.',
+                'error' => 'file atau files[] wajib dikirim. Untuk file di atas 512 KB gunakan endpoint chunked worker (/api/worker/conversations/{id}/attachments/chunked/init) supaya tidak kena limit PHP hosting; batas maks 100 GB per file, tergantung kuota disk hosting.',
             ], 422);
         }
         foreach ($files as $file) {
@@ -434,7 +443,7 @@ class ChunkedUploadController extends Controller
                 $user,
                 "attachments/{$randomName}",
                 $file->getClientOriginalName(),
-                mime_content_type("{$attachDir}/{$randomName}") ?: 'application/octet-stream',
+                AttachmentMime::detect("{$attachDir}/{$randomName}", $file->getClientOriginalName()),
                 filesize("{$attachDir}/{$randomName}"),
                 $index === 0 ? $request->input('caption') : null,
                 $index === 0 && $request->input('reply_to_id') ? (int) $request->input('reply_to_id') : null,
@@ -506,8 +515,16 @@ class ChunkedUploadController extends Controller
 
         $formatted = $this->formatMessage($message, $isWorker);
 
+        // Realtime goes to web browsers: attachment URLs must be the
+        // session-authenticated /media/ route, never the worker Bearer
+        // route (401 in a browser, image only appears after reload).
+        // The API response keeps the worker format; recipients are
+        // never the sender, so is_mine stays false.
+        $broadcast = $this->formatMessage($message, false);
+        $broadcast['is_mine'] = false;
+
         try {
-            broadcast(new MessageSent($conversation, $message, $formatted))->toOthers();
+            broadcast(new MessageSent($conversation, $message, $broadcast))->toOthers();
         } catch (\Throwable $e) {
         }
 
