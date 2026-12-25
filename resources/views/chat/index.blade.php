@@ -36,16 +36,17 @@
           <span class="material-symbols-outlined text-[21px]">add_comment</span>
         </button>
 
+        <a href="{{ route('groups.create') }}" aria-label="Buat grup" title="Buat grup"
+           class="w-9 h-9 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container flex items-center justify-center transition-colors">
+          <span class="material-symbols-outlined text-[21px]">group_add</span>
+        </a>
+
         <button id="list-menu-btn" type="button" aria-label="Menu lainnya" aria-expanded="false"
                 class="w-9 h-9 rounded-full text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container flex items-center justify-center transition-colors cursor-pointer">
           <span class="material-symbols-outlined text-[21px]">more_vert</span>
         </button>
 
         <div id="list-dropdown" hidden class="absolute right-0 top-11 w-56 rounded-lg bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant shadow-lg py-gutter-sm z-30">
-          <a href="{{ route('groups.create') }}" class="w-full px-gutter-lg py-gutter-sm text-left text-body-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high flex items-center gap-gutter-md">
-            <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">group_add</span>
-            <span>Grup baru</span>
-          </a>
           <button type="button" onclick="document.getElementById('starred-modal').removeAttribute('hidden'); document.getElementById('list-dropdown').setAttribute('hidden','');"
                   class="w-full px-gutter-lg py-gutter-sm text-left text-body-md text-light-on-surface dark:text-dark-on-surface hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-high flex items-center gap-gutter-md cursor-pointer">
             <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant">star</span>

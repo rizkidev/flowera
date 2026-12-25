@@ -59,6 +59,36 @@ class Message extends Model
         ];
     }
 
+    public static function openAiResultRequestId(?string $body): ?string
+    {
+        if (! $body || ! preg_match('/^\[FLOWERA-OPENAI-RESULT request_id=([A-Za-z0-9_-]+)\]/', ltrim($body), $m)) {
+            return null;
+        }
+        return $m[1];
+    }
+
+    public static function existingOpenAiResult(int $conversationId, int $senderId, ?string $body): ?self
+    {
+        $requestId = self::openAiResultRequestId($body);
+        if (! $requestId) return null;
+        return static::where('conversation_id', $conversationId)
+            ->where('sender_id', $senderId)
+            ->where('body', 'like', "[FLOWERA-OPENAI-RESULT request_id={$requestId}]%")
+            ->orderBy('id')->with(['sender','replyTo.sender'])->first();
+    }
+
+    protected static function booted(): void
+    {
+        static::creating(function (self $message) {
+            $requestId = self::openAiResultRequestId($message->body);
+            if ($requestId && \Illuminate\Support\Facades\Schema::hasColumn('messages','client_message_id')) {
+                // Unique sender+client_message_id makes concurrent duplicate
+                // listener replies collide instead of both being stored.
+                $message->client_message_id = 'flowera-openai-result-' . $requestId;
+            }
+        });
+    }
+
     /** Existing message for an idempotency key, or null. Safe pre-migration. */
     public static function existingForClientId(int $senderId, ?string $clientMessageId): ?self
     {

@@ -33,7 +33,13 @@ class AvatarAnimations
         $uploaded = [];
         foreach (User::AVATAR_STATES as $state) {
             if ($request->hasFile($state)) {
-                $uploaded[$state] = $request->file($state);
+                $file = $request->file($state);
+                if (UploadGuard::fileError($file->getRealPath() ?: '', $file->getClientOriginalName())) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        $state => 'File ditolak: format executable/script tidak diizinkan di Flowera.',
+                    ]);
+                }
+                $uploaded[$state] = $file;
             }
         }
         if ($uploaded === []) {
@@ -46,7 +52,13 @@ class AvatarAnimations
             if (! empty($animations[$state]) && is_string($animations[$state])) {
                 $oldPaths[] = $animations[$state];
             }
-            $ext = strtolower($file->getClientOriginalExtension() ?: $file->guessExtension() ?: 'webp');
+            // Extension comes from server detection only, never the
+            // client name (a WebP named shell.php must not be stored
+            // with a .php suffix).
+            $ext = strtolower($file->guessExtension() ?: 'webp');
+            if (! in_array($ext, ['webp', 'gif'], true)) {
+                $ext = 'webp';
+            }
             $name = $state . '-' . Str::random(16) . '.' . $ext;
             $animations[$state] = $file->storeAs("avatars/animations/{$target->id}", $name, 'public');
         }

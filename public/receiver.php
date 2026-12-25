@@ -185,22 +185,34 @@ if ($method === 'POST') {
     }
 
     $messageId = isset($decoded['message']['id']) ? (int) $decoded['message']['id'] : null;
-    $result = with_lock(function () use ($decoded, $messageId) {
+    $isSupport = ($decoded['event'] ?? null) === 'support_message';
+    $supportMessageId = $isSupport && isset($decoded['support']['message_id'])
+        ? (int) $decoded['support']['message_id'] : null;
+    $seenKey = $isSupport && $supportMessageId !== null ? 'support:' . $supportMessageId : null;
+    $result = with_lock(function () use ($decoded, $messageId, $isSupport, $supportMessageId, $seenKey) {
         $state = read_state();
         import_legacy($state);
-        if ($messageId !== null && in_array($messageId, $state['seen'], true)) {
+        if (($messageId !== null && in_array($messageId, $state['seen'], true))
+            || ($seenKey !== null && in_array($seenKey, $state['seen'], true))) {
             return ['ok' => true, 'duplicate' => true, 'seq' => $state['seq']];
         }
         $state['seq']++;
         if ($messageId !== null) {
             $state['seen'][] = $messageId;
         }
+        if ($seenKey !== null) {
+            $state['seen'][] = $seenKey;
+        }
         $event = [
             'seq' => $state['seq'],
+            'type' => $isSupport ? 'support_message' : 'message',
             'conversation_id' => $decoded['conversation']['id'] ?? null,
             'message_id' => $messageId,
-            'sender_id' => $decoded['message']['sender_id'] ?? null,
-            'workspace_id' => $decoded['conversation']['workspace_id'] ?? null,
+            'sender_id' => $decoded['message']['sender_id'] ?? ($decoded['support']['sender_id'] ?? null),
+            'workspace_id' => $decoded['conversation']['workspace_id'] ?? ($decoded['support']['workspace_id'] ?? null),
+            'support_ticket_id' => $decoded['support']['ticket_id'] ?? null,
+            'support_message_id' => $supportMessageId,
+            'assigned_agent_id' => $decoded['support']['assigned_agent_id'] ?? null,
         ];
         $events = read_events();
         $events[] = $event;
@@ -225,10 +237,14 @@ if ($method === 'GET') {
             if ((int) $item['seq'] > $after) {
                 $events[] = [
                     'seq' => (int) $item['seq'],
+                    'type' => $item['type'] ?? 'message',
                     'conversation_id' => $item['conversation_id'] ?? null,
                     'message_id' => $item['message_id'] ?? null,
                     'sender_id' => $item['sender_id'] ?? null,
                     'workspace_id' => $item['workspace_id'] ?? null,
+                    'support_ticket_id' => $item['support_ticket_id'] ?? null,
+                    'support_message_id' => $item['support_message_id'] ?? null,
+                    'assigned_agent_id' => $item['assigned_agent_id'] ?? null,
                 ];
             }
         }

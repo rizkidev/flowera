@@ -82,15 +82,15 @@ class AuthController extends Controller
         $data = $request->validate([
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'email', 'max:150', 'unique:users,email'],
-            'division' => ['nullable', 'string', 'max:80'],
-            'password' => ['required', 'string', 'min:8'],
+            'job_title' => ['required', 'string', 'max:80'],
+            'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
 
         $user = User::create([
             'name' => $data['name'],
             'email' => $data['email'],
-            'division' => $data['division'] ?: 'Pribadi',
-            'job_title' => 'Owner',
+            'division' => 'Pribadi',
+            'job_title' => $data['job_title'],
             'password' => Hash::make($data['password']),
             'role' => 'owner',
             'status' => 'aktif',

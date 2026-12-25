@@ -46,10 +46,10 @@ class RecruitmentApiKeyDisplayTest extends TestCase
 
         // One combined recruitment panel: step 1 API key, step 2 prompt.
         $this->assertStringContainsString('id="recruitment-result"', $html);
-        $this->assertStringContainsString('1. API Key (Tampil Sekali Saja!)', $html);
+        $this->assertStringContainsString('1. Salin API Key ke kartu aman Muse', $html);
         $this->assertStringContainsString('Salin API Key', $html);
         $this->assertStringContainsString('jangan kirim lewat chat', $html);
-        $this->assertStringContainsString('2. Prompt Rekrutmen', $html);
+        $this->assertStringContainsString('2. Salin Prompt Koneksi', $html);
         $this->assertStringContainsString('Salin Prompt', $html);
 
         // API key block comes before the prompt block in the page.
@@ -71,6 +71,8 @@ class RecruitmentApiKeyDisplayTest extends TestCase
         $this->assertStringNotContainsString($rawKey, html_entity_decode($p[1]));
         $this->assertStringContainsString('Anto General Manager', html_entity_decode($p[1]));
         $prompt = html_entity_decode($p[1]);
+        $this->assertStringContainsString('ONE PROMPT INCLUDES TOKEN CONNECTION', $prompt);
+        $this->assertStringContainsString('/api/token-tracker/report', $prompt);
         $this->assertStringContainsString('watchdog', $prompt);
         $this->assertStringContainsString('heartbeat every 60 seconds', $prompt);
         $this->assertStringContainsString('Never stop it because the chat is quiet', $prompt);
@@ -130,14 +132,14 @@ class RecruitmentApiKeyDisplayTest extends TestCase
         $this->actingAs($admin)
             ->post("/admin/muse-workers/{$worker->id}/approve")
             ->assertOk()
-            ->assertSee('1. API Key (Tampil Sekali Saja!)', false)
+            ->assertSee('1. Salin API Key ke kartu aman Muse', false)
             ->assertSee('Salin API Key', false);
 
         $worker->update(['status' => 'disabled', 'report_token_hash' => null]);
         $this->actingAs($admin)
             ->post("/admin/muse-workers/{$worker->id}/enable")
             ->assertOk()
-            ->assertSee('1. API Key (Tampil Sekali Saja!)', false)
+            ->assertSee('1. Salin API Key ke kartu aman Muse', false)
             ->assertSee('Salin API Key', false);
     }
 }

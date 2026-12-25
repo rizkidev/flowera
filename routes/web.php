@@ -8,12 +8,15 @@ use App\Http\Controllers\ChunkedUploadController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\GoogleAuthController;
 use App\Http\Controllers\GroupController;
+use App\Http\Controllers\IntegrationApiKeyController;
 use App\Http\Controllers\MyMuseController;
+use App\Http\Controllers\OpenAiCompatibleController;
 use App\Http\Controllers\MuseAppPairingController;
 use App\Http\Controllers\MuseWorkerController;
 use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Controllers\PwaController;
 use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\SupportController;
 use App\Http\Controllers\TokenTrackerController;
 use App\Http\Controllers\WorkerAdminController;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -64,11 +67,7 @@ $servePublicFile = function (\Illuminate\Http\Request $request, string $path) {
     // Magic-byte detection: hosting libmagic may report WebP as
     // octet-stream, which would force a download instead of inline.
     $mime = \App\Services\AttachmentMime::detect($fullPath, $message?->attachment_name ?? $relative);
-    $dangerous = in_array($mime, [
-        'image/svg+xml', 'text/html', 'application/xhtml+xml',
-        'text/xml', 'application/xml', 'text/javascript',
-        'application/javascript', 'application/x-httpd-php',
-    ], true);
+    $dangerous = \App\Services\UploadGuard::isDangerousMime($mime);
     $isMedia = ! $dangerous && (str_starts_with($mime, 'image/')
         || str_starts_with($mime, 'video/') || str_starts_with($mime, 'audio/'));
     $headers = [
@@ -104,6 +103,32 @@ Route::get('/', function () {
         ? redirect()->route('chat.index')
         : redirect()->route('login');
 });
+
+Route::get('/panduan-muse', fn () => view('panduan-muse'))->name('panduan-muse');
+
+Route::get('/aplikasi', fn () => view('aplikasi'))->name('aplikasi');
+
+Route::get('/dokumentasi-api', [IntegrationApiKeyController::class, 'docs'])->name('dokumentasi-api');
+
+// OpenAI-compatible API served by Flowera itself. Base URL:
+// https://flowera.rizkipanel.com/v1 — a model is an approved Muse
+// worker (slug name, e.g. anto-general-manager) in the key owner's
+// workspace. Bearer integration key, no CSRF, rate-limited.
+Route::get('/v1/models', [OpenAiCompatibleController::class, 'models'])
+    ->middleware('throttle:60,1')->name('v1.models');
+Route::post('/v1/chat/completions', [OpenAiCompatibleController::class, 'chatCompletions'])
+    ->middleware('throttle:20,1')
+    ->withoutMiddleware([PreventRequestForgery::class])
+    ->name('v1.chat.completions');
+
+// Live chat support (Anto General Manager as CS agent). Users and
+// guests only ever see their own tickets; guest tickets are bound
+// to a hashed session token. Rate-limited against spam.
+Route::get('/support', [SupportController::class, 'index'])->name('support.index');
+Route::post('/support', [SupportController::class, 'store'])->middleware('throttle:10,1')->name('support.store');
+Route::get('/support/{ticket}', [SupportController::class, 'show'])->name('support.show');
+Route::post('/support/{ticket}/reply', [SupportController::class, 'reply'])->middleware('throttle:30,1')->name('support.reply');
+Route::get('/support/{ticket}/poll', [SupportController::class, 'poll'])->middleware('throttle:120,1')->name('support.poll');
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
@@ -268,6 +293,12 @@ Route::middleware('throttle:60,1')
 
         Route::get('/token-usages', [WorkerAdminController::class, 'tokenUsages'])->name('token-usages.index');
         Route::get('/activity-logs', [WorkerAdminController::class, 'activityLogs'])->name('activity-logs.index');
+
+        // Live chat support agent API (Anto, CS only).
+        Route::get('/support/tickets', [SupportController::class, 'workerIndex'])->name('support.index');
+        Route::get('/support/tickets/{ticket}', [SupportController::class, 'workerShow'])->name('support.show');
+        Route::post('/support/tickets/{ticket}/reply', [SupportController::class, 'workerReply'])->name('support.reply');
+        Route::post('/support/tickets/{ticket}/close', [SupportController::class, 'workerClose'])->name('support.close');
     });
 
 // Chunked Resumable Uploads (supports both session auth and Bearer worker token)
@@ -320,6 +351,12 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::post('/my-muse/{worker}/disable', [MyMuseController::class, 'disable'])->name('my-muse.disable');
     Route::post('/my-muse/{worker}/enable', [MyMuseController::class, 'enable'])->name('my-muse.enable');
 
+    // Integration API keys for the Flowera OpenAI-compatible /v1 API
+    Route::post('/dokumentasi-api/keys', [IntegrationApiKeyController::class, 'store'])
+        ->middleware('throttle:10,1')->name('dokumentasi-api.keys.store');
+    Route::post('/dokumentasi-api/keys/{key}/revoke', [IntegrationApiKeyController::class, 'revoke'])
+        ->name('dokumentasi-api.keys.revoke');
+
     // Token Tracker
     Route::get('/token-tracker', [TokenTrackerController::class, 'index'])->name('token-tracker.index');
     Route::post('/token-tracker', [TokenTrackerController::class, 'storeManual'])->name('token-tracker.store');
@@ -354,6 +391,11 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::delete('/settings/storage/{message}', [SettingsController::class, 'deleteAttachment'])->name('settings.storage.delete');
     Route::post('/settings/language', [SettingsController::class, 'updateLanguage'])->name('settings.language');
     Route::get('/settings/{tab?}', [SettingsController::class, 'index'])->name('settings.index');
+
+    // Support agent panel (founder/co-admin only, enforced in controller)
+    Route::get('/admin/support', [SupportController::class, 'adminIndex'])->name('admin.support.index');
+    Route::post('/admin/support/{ticket}/reply', [SupportController::class, 'adminReply'])->name('admin.support.reply');
+    Route::post('/admin/support/{ticket}/close', [SupportController::class, 'adminClose'])->name('admin.support.close');
 
     // Admin Panel
     Route::middleware('admin')->prefix('admin')->name('admin.')->group(function () {

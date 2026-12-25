@@ -6,6 +6,8 @@ use App\Jobs\SendMuseWebhook;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\MuseWorker;
+use App\Models\SupportMessage;
+use App\Models\SupportTicket;
 use App\Models\User;
 use Illuminate\Support\Facades\Schema;
 
@@ -97,5 +99,32 @@ class MuseWebhook
         ];
 
         SendMuseWebhook::dispatchAfterResponse($payload);
+    }
+
+    /**
+     * Wake Anto's listener for a new live-chat support message.
+     * Event type support_message; receiver stores ID-only fields.
+     * Support content itself is read via the worker admin API.
+     */
+    public static function supportMessageCreated(SupportTicket $ticket, SupportMessage $message): void
+    {
+        $url = config('muse-webhook.url');
+        $secret = config('muse-webhook.secret');
+        if (empty($url) || empty($secret)) {
+            return;
+        }
+        SendMuseWebhook::dispatchAfterResponse([
+            'event' => 'support_message',
+            'sent_at' => now()->toIso8601String(),
+            'support' => [
+                'ticket_id' => $ticket->id,
+                'message_id' => $message->id,
+                'sender_id' => $message->sender_id,
+                'sender_type' => $message->sender_type,
+                'workspace_id' => $ticket->workspace_id,
+                'assigned_agent_id' => $ticket->assigned_agent_id,
+                'status' => $ticket->status,
+            ],
+        ]);
     }
 }

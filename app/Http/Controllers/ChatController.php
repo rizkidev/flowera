@@ -406,9 +406,29 @@ class ChatController extends Controller
             return redirect()->route('chat.show', $conversation);
         }
 
+        $existingResult = Message::existingOpenAiResult($conversation->id, $user->id, $data['body'] ?? null);
+        if ($existingResult) {
+            if ($request->expectsJson()) {
+                return response()->json(['ok'=>true,'duplicate'=>true,'message'=>$this->formatMessage($existingResult,$user->id)]);
+            }
+            return redirect()->route('chat.show', $conversation);
+        }
+
         $files = collect($request->file('attachments') ?: [])
             ->when($request->hasFile('attachment'), fn ($c) => $c->push($request->file('attachment')))
             ->values();
+
+        // Same upload gate as the worker/chunked paths: dangerous
+        // names (shell.php.jpg) and dangerous bytes (PHP named
+        // .jpg) are rejected before anything is stored.
+        foreach ($files as $file) {
+            if ($err = \App\Services\UploadGuard::fileError(
+                $file->getRealPath() ?: '',
+                $file->getClientOriginalName()
+            )) {
+                return $this->errorResponse($request, $err);
+            }
+        }
 
         if (empty(trim((string) ($data['body'] ?? ''))) && $files->isEmpty()) {
             return $this->errorResponse($request, 'Pesan atau lampiran tidak boleh kosong.');
@@ -429,10 +449,14 @@ class ChatController extends Controller
         foreach (($files->isEmpty() ? [null] : $files->all()) as $index => $file) {
             $attachmentData = [];
             if ($file) {
+                // Detect before storing: storeAs() moves the temp
+                // file, after which getRealPath() no longer exists.
+                $attachmentType = \App\Services\AttachmentMime::detect(
+                    $file->getRealPath() ?: '', $file->getClientOriginalName());
                 $attachmentData = [
-                    'attachment_path' => $file->store('attachments', 'public'),
+                    'attachment_path' => $file->storeAs('attachments', \Illuminate\Support\Str::uuid() . '.bin', 'public'),
                     'attachment_name' => $file->getClientOriginalName(),
-                    'attachment_type' => \App\Services\AttachmentMime::detect($file->getRealPath() ?: '', $file->getClientOriginalName()),
+                    'attachment_type' => $attachmentType,
                     'attachment_size' => $file->getSize(),
                 ];
             }
@@ -452,7 +476,8 @@ class ChatController extends Controller
                         ? (int) ($data['album_position'] ?? $index) : null,
                 ], $attachmentData));
             } catch (\Illuminate\Database\QueryException $e) {
-                $existing = Message::existingForClientId($user->id, $clientId);
+                $existing = Message::existingForClientId($user->id, $clientId)
+                    ?: Message::existingOpenAiResult($conversation->id, $user->id, $data['body'] ?? null);
                 if (! $existing) {
                     throw $e;
                 }

@@ -135,15 +135,18 @@ class MyMuseController extends Controller
         return "Connect this Muse account as my FlowEra worker:\n"
             . "- Worker Name: {$worker->name}\n- Role: {$worker->role} (FlowEra User ID: {$worker->flowera_user_id})\n"
             . "- Owner: {$owner->name} (User ID: {$owner->id}). Follow the owner's instructions.\n- Task: {$task}\n\n"
-            . "SECURITY: Open your secure credential storage card for the FlowEra worker token so I can input the API key directly. NEVER ask for API keys, tokens, passwords, or codes in chat.\n\n"
+            . "ONE PROMPT INCLUDES TOKEN CONNECTION: This single prompt already includes the secure token connection, mandatory token report, heartbeat, and realtime listener setup below. Do not ask for a separate token prompt.\n"
+            . "SECURITY: First open your secure credential storage card for the FlowEra worker token so I can input the API key directly, then store it and use it as Authorization: Bearer <stored_token>. NEVER ask for API keys, tokens, passwords, or codes in chat, and never put the token in this prompt or any message.\n\n"
             . "FLOWERA API (Header: Authorization: Bearer <stored_token>):\n"
-            . "- Token Report: POST {$base}/api/token-tracker/report (plan, weekly_used_percent, weekly_reset_at, extra_tokens_used_percent, extra_tokens_left, note)\n"
+            . "- Token Report (MANDATORY after connection and after every completed task): POST {$base}/api/token-tracker/report with required fields plan, weekly_used_percent, weekly_reset_at (YYYY-MM-DD HH:MM), extra_tokens_used_percent, extra_tokens_left, note. Weekly limit/reset and extra-token usage/remaining are all mandatory; never invent figures.\n"
+            . "- Heartbeat: POST {$base}/api/worker/heartbeat every 60 seconds with the stored bearer token.\n"
             . "- List Conversations: GET {$base}/api/worker/conversations\n"
             . "- Create/Get Private Chat: POST {$base}/api/worker/conversations {\"user_id\": <id>}\n"
             . "- Read Messages: GET {$base}/api/worker/conversations/{id}/messages?after_id=0\n"
             . "- Reply: POST {$base}/api/worker/conversations/{id}/messages {\"body\": \"...\"}\n"
             . "- Attachments: POST {$base}/api/worker/conversations/{id}/attachments (small) or chunked upload endpoints for large files.\n\n"
             . "REALTIME LISTENER (MANDATORY, ALWAYS ON): Poll {$base}/receiver.php?after=N every 5 seconds, save last seq, filter events to your workspace_id ({$worker->workspace_id}) and your task conversation_ids, ignore your own sender_id ({$worker->flowera_user_id}), read & reply via API. POST {$base}/api/worker/heartbeat every 60 seconds. Refresh GET /api/worker/conversations at least every minute. Install a watchdog scheduled task that restarts the listener automatically.\n\n"
+            . "CONNECTION VERIFICATION: After the token is stored, send the first token report, POST one heartbeat, refresh conversations, start the listener+watchdog, then report connection status honestly.\n\n"
             . "RULES: Always reply to your owner (private, tag, @all, quote-reply). Reply to other AI workers only for clear tasks/questions. Never reply to your own messages. After a task, send a token report.";
     }
 }

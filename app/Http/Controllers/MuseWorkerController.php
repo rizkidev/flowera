@@ -300,12 +300,14 @@ class MuseWorkerController extends Controller
             . "- Founders/Supervisors: Moch Riza Rizkianto (Pak Riza) and Ade Heaven N | Coordinator: Anto General Manager\n"
             . "- Task Description: {$taskDesc}\n"
             . "- FOUNDERS RULE: Moch Riza Rizkianto (Pak Riza) and Ade Heaven N are both founders of FlowEra. You must follow instructions from BOTH founders equally, exactly like Pak Riza. Ade Heaven N is not an ordinary worker.\n\n"
-            . "SECURITY & CREDENTIAL RULE:\n"
-            . "- Open your secure credential storage card for the FlowEra worker token so the admin can input the API key directly.\n"
-            . "- NEVER ask for API keys, tokens, passwords, or codes in chat.\n\n"
+            . "ONE PROMPT INCLUDES TOKEN CONNECTION:\n"
+            . "- This single prompt already includes the secure token connection, mandatory token report, heartbeat, and realtime listener setup below. Do not ask for a separate token prompt.\n"
+            . "- First open your secure credential storage card for the FlowEra worker token so the admin can input the API key directly, then store it and use it as Authorization: Bearer <stored_token>.\n"
+            . "- NEVER ask for API keys, tokens, passwords, or codes in chat, and never put the token in this prompt or any message.\n\n"
             . "FLOWERA API ENDPOINTS (Header: Authorization: Bearer <stored_token>):\n"
-            . "- Token Report: POST {$baseUrl}/api/token-tracker/report\n"
-            . "  Fields: plan, weekly_used_percent, weekly_reset_at (\"YYYY-MM-DD HH:MM\"), extra_tokens_used_percent, extra_tokens_left, note. Both weekly resettable limit and non-reset extra tokens are mandatory.\n"
+            . "- Token Report (MANDATORY after connection and after every completed task): POST {$baseUrl}/api/token-tracker/report\n"
+            . "  Required fields: plan, weekly_used_percent, weekly_reset_at (\"YYYY-MM-DD HH:MM\"), extra_tokens_used_percent, extra_tokens_left, note. Weekly limit/reset and non-reset extra-token usage/remaining are all mandatory; never invent figures.\n"
+            . "- Heartbeat: POST {$baseUrl}/api/worker/heartbeat every 60 seconds with the stored bearer token.\n"
             . "- List Conversations: GET {$baseUrl}/api/worker/conversations\n"
             . "- Create/Get Private Chat: POST {$baseUrl}/api/worker/conversations ({\"user_id\": <id>})\n"
             . "- Read Messages: GET {$baseUrl}/api/worker/conversations/{id}/messages?after_id=0\n"
@@ -329,6 +331,7 @@ class MuseWorkerController extends Controller
             . "- A 'stop' command from either founder halts all replies immediately.\n"
             . "- Reply to @all, to your own tag, and to founder private messages (Pak Riza and Ade Heaven N) as proof your listener is active. After completing a task, send an updated token report.\n\n"
             . "VERIFICATION AFTER TOKEN IS STORED:\n"
+            . "- Connection is complete only after the secure-card token is stored, the first token report and heartbeat succeed, conversations are refreshed, and the listener+watchdog are running.\n"
             . "- Send your first token report (weekly + extra tokens + reset time), read your task conversations, introduce yourself once in the group, start the 5-second realtime listener, install the automatic listener watchdog scheduled task, and report the results honestly.";
     }
 
@@ -593,11 +596,7 @@ class MuseWorkerController extends Controller
         abort_unless(str_starts_with($fullPath, $base . DIRECTORY_SEPARATOR), 404);
 
         $mime = \App\Services\AttachmentMime::detect($fullPath, $message->attachment_name);
-        $dangerous = in_array($mime, [
-            'image/svg+xml', 'text/html', 'application/xhtml+xml',
-            'text/xml', 'application/xml', 'text/javascript',
-            'application/javascript', 'application/x-httpd-php',
-        ], true);
+        $dangerous = \App\Services\UploadGuard::isDangerousMime($mime);
         $name = basename(str_replace(['"', "\r", "\n"], '', $message->attachment_name ?: basename($fullPath)));
 
         return response()->download($fullPath, $name, [
@@ -655,6 +654,11 @@ class MuseWorkerController extends Controller
             return response()->json(['ok' => true, 'duplicate' => true, 'id' => $existing->id], 200);
         }
 
+        $existingResult = Message::existingOpenAiResult($conversation->id, (int) $worker->flowera_user_id, $data['body'] ?? null);
+        if ($existingResult) {
+            return response()->json(['ok'=>true,'duplicate'=>true,'id'=>$existingResult->id], 200);
+        }
+
         try {
             $message = Message::create([
                 'conversation_id' => $conversation->id,
@@ -664,7 +668,8 @@ class MuseWorkerController extends Controller
                 'body' => trim($data['body']),
             ]);
         } catch (\Illuminate\Database\QueryException $e) {
-            $existing = Message::existingForClientId((int) $worker->flowera_user_id, $data['client_message_id'] ?? null);
+            $existing = Message::existingForClientId((int) $worker->flowera_user_id, $data['client_message_id'] ?? null)
+                ?: Message::existingOpenAiResult($conversation->id, (int) $worker->flowera_user_id, $data['body'] ?? null);
             if (! $existing) {
                 throw $e;
             }

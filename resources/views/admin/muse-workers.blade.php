@@ -53,7 +53,7 @@
       </div>
 
       <div id="recruitment-key-block" @if(!($newWorkerToken ?? null)) hidden @endif class="flex flex-col gap-2">
-        <p class="font-semibold">1. API Key (Tampil Sekali Saja!)</p>
+        <p class="font-semibold">1. Salin API Key ke kartu aman Muse (tampil sekali)</p>
         <p class="text-body-sm">API key ini hanya tampil sekali. Masukkan ke kartu penyimpanan aman akun Muse baru, jangan kirim lewat chat. Panel ini tetap tampil selama sesi ini sampai Bapak menutupnya; setelah ditutup, API key tidak dapat dilihat lagi dan harus generate ulang.</p>
         <code id="once-api-key" class="px-3 py-3 rounded-lg bg-white/90 text-black font-mono text-body-md break-all select-all">{{ $newWorkerToken ?? '' }}</code>
         <button type="button" id="copy-api-key"
@@ -61,12 +61,13 @@
       </div>
 
       <div id="recruitment-prompt-block" @if(!($pairingPrompt ?? null)) hidden @endif class="flex flex-col gap-2">
-        <p class="font-semibold">2. Prompt Rekrutmen (Bahasa Inggris, Bersih Tanpa API Key)</p>
-        <p class="text-body-sm">Tempel prompt ini ke akun Muse baru. API key tidak ada di dalam prompt; masukkan API key di atas lewat kartu penyimpanan amannya.</p>
+        <p class="font-semibold">2. Salin Prompt Koneksi (sudah termasuk koneksi token)</p>
+        <p class="text-body-sm">Satu prompt ini sudah termasuk secure credential card, token report, heartbeat, dan listener. API key tidak ada di dalam prompt.</p>
         <textarea id="pairing-prompt-box" rows="8" readonly class="w-full p-3 rounded-lg bg-white/85 text-black font-mono text-body-sm border border-success/20">{{ $pairingPrompt ?? '' }}</textarea>
         <button type="button" id="copy-prompt"
                 class="self-start px-gutter-lg py-2.5 rounded-full bg-info text-on-info text-label-lg font-semibold cursor-pointer">Salin Prompt</button>
       </div>
+      <div class="rounded-lg bg-white/60 p-gutter-md text-body-sm"><p class="font-semibold">3. Tempel prompt ke Muse baru</p><p>Kirim prompt ke akun Muse pekerja, lalu isi API key saat kartu aman muncul.</p><p class="font-semibold mt-3">4. Tes chat</p><p>Kirim pesan tes di chat pribadi/grup dan pastikan Muse membalas serta token report masuk.</p></div>
     </section>
 
     <div class="w-full overflow-x-auto rounded-lg border border-light-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container">

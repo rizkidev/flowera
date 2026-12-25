@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\AttachmentMime;
 use App\Services\MessageAlbum;
 use App\Services\MessageMentions;
+use App\Services\UploadGuard;
 use App\Services\MuseWebhook;
 use App\Services\WebPushService;
 use App\Services\WorkerPresence;
@@ -38,12 +39,17 @@ class ChunkedUploadController extends Controller
         'mp4', 'mov', 'webm', 'mkv', 'avi', 'm4v', '3gp', 'mpg', 'mpeg', 'wmv', 'flv',
         'jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif', 'bmp', 'avif',
         'mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac',
-        'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'md',
+        'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv', 'md', 'json',
         'zip', 'rar', '7z', 'tar', 'gz',
     ];
 
     public static function unsupportedFormatError(string $originalName): ?string
     {
+        // Double extensions (shell.php.jpg) fail here even though
+        // the final extension looks like a supported image.
+        if ($err = UploadGuard::nameError($originalName)) {
+            return $err;
+        }
         $ext = strtolower(pathinfo($originalName, PATHINFO_EXTENSION));
         if ($ext === '' || in_array($ext, self::SUPPORTED_EXTENSIONS, true)) {
             return null;
@@ -318,6 +324,15 @@ class ChunkedUploadController extends Controller
                 return ['size_mismatch' => $actualSize];
             }
 
+            // Bytes are sniffed server-side: a shell.jpg whose
+            // content is PHP is rejected and deleted, never stored
+            // as a message attachment.
+            if ($guardErr = UploadGuard::contentError($finalPath, $locked->original_name)) {
+                @unlink($finalPath);
+
+                return ['blocked' => $guardErr];
+            }
+
             // MIME is always detected by the server, never from the
             // client. AttachmentMime sniffs magic bytes first: the
             // hosting detector may call WebP octet-stream, which
@@ -350,6 +365,11 @@ class ChunkedUploadController extends Controller
             return ['message' => $formatted, 'duplicate' => false];
         });
 
+        if (! empty($result['blocked'])) {
+            $this->discard($upload);
+
+            return response()->json(['error' => $result['blocked']], 422);
+        }
         if (! empty($result['expired'])) {
             $this->discard($upload);
 
@@ -427,6 +447,9 @@ class ChunkedUploadController extends Controller
             if ($err = self::tooLargeError((int) $file->getSize())) {
                 return response()->json(['error' => $err], 422);
             }
+            if ($err = UploadGuard::contentError($file->getRealPath() ?: '', $file->getClientOriginalName())) {
+                return response()->json(['error' => $err], 422);
+            }
         }
 
         $attachDir = storage_path('app/public/attachments');
@@ -486,6 +509,13 @@ class ChunkedUploadController extends Controller
         ?string $albumId = null,
         ?int $albumPosition = null
     ): array {
+        $existingResult = Message::existingOpenAiResult($conversation->id, $user->id, $caption);
+        if ($existingResult) {
+            @unlink(storage_path('app/public/' . $path));
+            $existingResult->load(['sender','replyTo.sender']);
+            return $this->formatMessage($existingResult, $isWorker);
+        }
+        try {
         $message = Message::create([
             'conversation_id' => $conversation->id,
             'sender_id' => $user->id,
@@ -498,6 +528,13 @@ class ChunkedUploadController extends Controller
             'album_id' => $albumId,
             'album_position' => $albumId ? $albumPosition : null,
         ]);
+        } catch (\Illuminate\Database\QueryException $e) {
+            $existingResult = Message::existingOpenAiResult($conversation->id, $user->id, $caption);
+            if (! $existingResult) throw $e;
+            @unlink(storage_path('app/public/' . $path));
+            $existingResult->load(['sender','replyTo.sender']);
+            return $this->formatMessage($existingResult, $isWorker);
+        }
 
         $conversation->update(['last_message_at' => now()]);
         // One unread bump per album, not per file.

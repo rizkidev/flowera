@@ -71,6 +71,16 @@ class SettingsController extends Controller
             'avatar' => ['nullable', 'image', 'mimes:jpg,jpeg,png,gif,webp', 'max:2048'],
         ]);
 
+        if ($request->hasFile('avatar')
+            && \App\Services\UploadGuard::fileError(
+                $request->file('avatar')->getRealPath() ?: '',
+                $request->file('avatar')->getClientOriginalName()
+            )) {
+            return redirect()->back()->withErrors([
+                'avatar' => 'File ditolak: format executable/script tidak diizinkan di Flowera.',
+            ]);
+        }
+
         if ($request->hasFile('avatar')) {
             if ($user->avatar_path) {
                 Storage::disk('public')->delete($user->avatar_path);
